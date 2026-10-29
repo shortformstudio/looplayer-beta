@@ -150,11 +150,19 @@ export default function CameraScreen() {
     cameraRatio,
   } = useCameraStage({ paramRatio });
 
+  // ── Capture mode ───────────────────────────────────────────────────────
+  // This branch is audio-only: layers are captured as pure audio at the
+  // capture profile's high fidelity (48 kHz, speech DSP off), with no camera
+  // in the signal path. The take is the performance — no video artifact to
+  // post-edit around. Flip to false to restore camera-coupled video takes.
+  const [audioOnly] = useState(true);
+
   // ── Recording ─────────────────────────────────────────────────────────
   const {
     recordingActive,
     stopFlag,
     webRecorderRef,
+    audioRecorderRef,
     beginRecording,
     stopRecording,
   } = useRecording({
@@ -168,6 +176,7 @@ export default function CameraScreen() {
     audioRecordMode,
     queueAudioMode,
     monitorRoute,
+    audioOnly,
   });
 
   // ── Phase flags ───────────────────────────────────────────────────────
@@ -240,8 +249,11 @@ export default function CameraScreen() {
     return () => {
       if (recordingActive.current) {
         if (Platform.OS === "web") {
+          // Dispose whichever web recorder is live.
           webRecorderRef.current?.dispose();
           webRecorderRef.current = null;
+          audioRecorderRef.current?.dispose();
+          audioRecorderRef.current = null;
         } else {
           Promise.resolve(cameraRef.current?.stopRecording()).catch(() => {});
         }
@@ -274,7 +286,8 @@ export default function CameraScreen() {
   const handleStartRecording = async () => {
     if (phase === "armed") return;
     // Permission auto-resume (G04): after granting, continue into arming/recording.
-    if (!cameraPermission?.granted) {
+    // Audio-only takes never touch the camera, so the camera gate is skipped.
+    if (!audioOnly && !cameraPermission?.granted) {
       const result = await requestCameraPermission();
       if (!result.granted) return;
     }

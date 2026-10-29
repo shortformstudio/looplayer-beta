@@ -6,6 +6,7 @@ import type { AudioMode } from "expo-audio";
 import { createVideoPlayer } from "expo-video";
 import { pollUntil } from "@/utils/poll";
 import { WebRecorder, measureMediaDuration } from "@/utils/web-recording";
+import { AudioOnlyRecorder } from "@/utils/audio-recording";
 import { analyzeAudio } from "@/utils/audio-analysis";
 
 /**
@@ -52,6 +53,7 @@ export function useRecording({
   audioRecordMode,
   queueAudioMode,
   monitorRoute,
+  audioOnly = false,
 }: {
   startRecording: () => void;
   stopAndMeasure: () => number;
@@ -69,10 +71,15 @@ export function useRecording({
   audioRecordMode: MutableRefObject<boolean>;
   queueAudioMode: (mode: Partial<AudioMode>) => Promise<void>;
   monitorRoute: string;
+  /** Audio-only capture: skip the camera entirely and take the mic at the
+   *  capture profile's high fidelity (48 kHz, speech DSP off). The take
+   *  becomes a pure audio container — no video artifact to post-edit around. */
+  audioOnly?: boolean;
 }) {
   const recordingActive = useRef(false);
   const stopFlag = useRef(false);
   const webRecorderRef = useRef<WebRecorder | null>(null);
+  const audioRecorderRef = useRef<AudioOnlyRecorder | null>(null);
 
   const beginRecording = useCallback(async () => {
     if (recordingActive.current) return;
@@ -80,6 +87,44 @@ export function useRecording({
     stopFlag.current = false;
 
     if (Platform.OS === "web") {
+      // ── Audio-only capture: no camera in the path at all ──────────────
+      if (audioOnly) {
+        try {
+          startRecording();
+          const recorder = new AudioOnlyRecorder();
+          audioRecorderRef.current = recorder;
+          const result = await recorder.start({ maxDuration: 300 });
+          audioRecorderRef.current = null;
+          const elapsed = stopAndMeasure();
+          recordingActive.current = false;
+          if (result?.uri && elapsed > 0) {
+            // Parallelize analysis and media probe (same lag fix as video).
+            const [analysis, measuredDur] = await Promise.all([
+              analyzeAudio(result.uri).catch(() => undefined),
+              measureMediaDuration(result.uri).catch(() => null),
+            ]);
+            const rawDuration = measuredDur && measuredDur > 0 ? measuredDur : elapsed;
+            onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+          } else {
+            disarmRecording();
+            Alert.alert("Recording Error", "The recording was too short to use.");
+          }
+          stopFlag.current = false;
+        } catch (e: unknown) {
+          abortRecording();
+          recordingActive.current = false;
+          audioRecorderRef.current?.dispose();
+          audioRecorderRef.current = null;
+          if (!stopFlag.current) {
+            const message = e instanceof Error ? e.message : "Recording failed unexpectedly.";
+            console.warn("[record] audio recorder failed mid-take:", message);
+            Alert.alert("Recording Error", message);
+          }
+          stopFlag.current = false;
+        }
+        return;
+      }
+
       try {
         // Camera warm-up gate (G23): retry with a short poll instead of throwing.
         // Generous window — on a cold mount the stream can take seconds.
@@ -203,11 +248,17 @@ export function useRecording({
       }
       stopFlag.current = false;
     }
-  }, [startRecording, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw, disarmRecording, queueAudioMode, monitorRoute, cameraRef, cameraReady, audioRecordMode]);
+  }, [startRecording, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw, disarmRecording, queueAudioMode, monitorRoute, cameraRef, cameraReady, audioRecordMode, audioOnly]);
 
   const stopRecording = useCallback(() => {
     if (Platform.OS === "web") {
-      webRecorderRef.current?.stop();
+      // Route to whichever web recorder is live: audio-only takes skip the
+      // camera recorder entirely.
+      if (audioOnly) {
+        audioRecorderRef.current?.stop();
+      } else {
+        webRecorderRef.current?.stop();
+      }
     } else {
       try {
         cameraRef.current?.stopRecording();
@@ -215,12 +266,13 @@ export function useRecording({
         /* recording already finished */
       }
     }
-  }, [cameraRef]);
+  }, [cameraRef, audioOnly]);
 
   return {
     recordingActive,
     stopFlag,
     webRecorderRef,
+    audioRecorderRef,
     beginRecording,
     stopRecording,
   };
