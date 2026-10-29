@@ -1,0 +1,49 @@
+{
+  "moment": "M00",
+  "code": "ENTRANCE",
+  "title": "App boots on / (EntranceScreen)",
+  "timestamp": "2026-10-20T06:39:09.006Z",
+  "expected": {
+    "phase": "idle",
+    "transport": "paused",
+    "controls": [
+      "wordmark LOOPLAYER",
+      "glassCard 01 Record / 02 Layer / 03 Export",
+      "button new loop (Create a new loop)",
+      "button saved (Open saved sessions)",
+      "cog settings monitor Switch"
+    ],
+    "sideEffects": [
+      "phase idle transport paused loops 0 masterDuration null beats 4",
+      "AsyncStorage looplayer_* empty",
+      "leaving.current false contentOpacity 1"
+    ],
+    "selectors": [
+      "getByText('LOOPLAYER')",
+      "getByText('new loop')",
+      "getByLabel('Open saved sessions')"
+    ]
+  },
+  "actual": {
+    "phase": "idle",
+    "transport": "paused",
+    "loops": 0,
+    "masterDuration": null,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('LOOPLAYER')",
+      "getByText('new loop')",
+      "getByLabel('Open saved sessions')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase idle transport paused loops 0 master null",
+      "loops 0",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to tap new loop → router.push /camera?ratio=9:16"
+}

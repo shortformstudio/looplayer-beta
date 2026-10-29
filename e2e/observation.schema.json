@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://looplayer.moonpond.org/schemas/observation.schema.json",
+  "title": "Looplayer Moment Observation",
+  "description": "Observed app output vs rubric requirements for one user moment. Used by playwright to decide proceed vs fix.",
+  "type": "object",
+  "properties": {
+    "moment": {
+      "type": "string",
+      "pattern": "^M\\d{2}$",
+      "description": "Moment id e.g. M03"
+    },
+    "code": {
+      "type": "string",
+      "description": "Short code e.g. FIRST_RECORDING"
+    },
+    "title": {
+      "type": "string"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expected": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": ["idle", "armed", "recording", "trimming", "browsing", "playing", "finalized", "recovering"]
+        },
+        "transport": {
+          "type": "string",
+          "enum": ["running", "paused"]
+        },
+        "controls": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sideEffects": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "selectors": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["phase", "controls"]
+    },
+    "actual": {
+      "type": "object",
+      "properties": {
+        "phase": { "type": "string" },
+        "transport": { "type": "string" },
+        "loops": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "masterDuration": { "type": ["integer", "null"] },
+        "beatsPerLoop": { "type": "integer" },
+        "controlsVisible": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "controlsMissing": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sideEffectsObserved": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "errors": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "audio": {
+          "type": "object",
+          "properties": {
+            "hasAudioTrack": { "type": "boolean" },
+            "blobSize": { "type": ["integer", "null"] },
+            "blobBytes": { "type": ["integer", "null"] },
+            "decodedSeconds": { "type": ["number", "null"] },
+            "peakRms": { "type": ["number", "null"] },
+            "waveformPoints": { "type": "integer" },
+            "isSilence": { "type": "boolean" }
+          }
+        },
+        "export": {
+          "type": "object",
+          "properties": {
+            "clipCount": { "type": "integer" },
+            "compositeExists": { "type": "boolean" },
+            "manifestValid": { "type": "boolean" },
+            "untrimmedFlag": { "type": "boolean" },
+            "artifactBytes": { "type": ["integer", "null"] },
+            "probedDuration": { "type": ["number", "null"] }
+          }
+        }
+      },
+      "required": ["phase", "loops"]
+    },
+    "match": {
+      "type": "boolean",
+      "description": "true when phase, controls, and critical sideEffects all match expected"
+    },
+    "proceed": {
+      "type": "boolean",
+      "description": "true if moment mechanics allow advancing to next moment"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": ["moment", "code", "expected", "actual", "match", "proceed"],
+  "additionalProperties": false
+}

@@ -1,0 +1,49 @@
+{
+  "moment": "M06",
+  "code": "ARM_NEXT_LAYER",
+  "title": "Quantized arm — waiting for boundary",
+  "timestamp": "2026-10-20T06:39:17.824Z",
+  "expected": {
+    "phase": "armed",
+    "transport": "running",
+    "controls": [
+      "RecordButton isArmed yellow #a78bfa filled arrow-forward outer 1.5",
+      "ArmRing remainingFrac beats, yellow overlay rgba 0.06 border 2 margin 40 radius 8 z19",
+      "top ARMED · WAITING hint armed — the rest of the loop is lit",
+      "Pressable z20 handleTapCapture → disarm when armed",
+      "disarm timer 10000 extendDisarmTimer"
+    ],
+    "sideEffects": [
+      "dispatch ARM if browsing provisional commit loop, phase armed haptic warning",
+      "if !clockRunning START_CLOCK 0 else keep running",
+      "getNextLoopBoundary (currentCycle+1)*loopLen - elapsed",
+      "useArmedCountIn subscribes clock armRemainingFrac beatFlashKey"
+    ],
+    "selectors": [
+      "getByText('ARMED · WAITING')",
+      "getByTestId('record-button')"
+    ]
+  },
+  "actual": {
+    "phase": "armed",
+    "transport": "running",
+    "loops": 1,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('ARMED · WAITING')",
+      "getByTestId('record-button')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase armed transport running loops 1 master 1308.0999999996275",
+      "loops 1",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to next master boundary → beginRecording auto-starts"
+}

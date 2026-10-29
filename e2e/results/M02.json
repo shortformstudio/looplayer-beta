@@ -1,0 +1,49 @@
+{
+  "moment": "M02",
+  "code": "CAMERA_PREVIEW_READY",
+  "title": "Idle studio — first take affordance",
+  "timestamp": "2026-10-20T06:39:12.566Z",
+  "expected": {
+    "phase": "idle",
+    "transport": "paused",
+    "controls": [
+      "left rail metro Metronome beats 4",
+      "center CameraFrame radius 18",
+      "right rail monitor headset VerticalFader 160",
+      "RecordButton idle outer 1 inner 48 accent disabled opacity 0.3 when !canRecord",
+      "hint tap record to begin your first loop"
+    ],
+    "sideEffects": [
+      "canRecord loops<5 && !trimming && !browsing true",
+      "useStorageMonitor poll 10s",
+      "loopsPlaying false VideoStack hidden"
+    ],
+    "selectors": [
+      "getByText('metro')",
+      "getByText('monitor')",
+      "getByTestId('record-button') toBeEnabled"
+    ]
+  },
+  "actual": {
+    "phase": "idle",
+    "transport": "paused",
+    "loops": 0,
+    "masterDuration": null,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('metro')",
+      "getByText('monitor')",
+      "getByTestId('record-button') toBeEnabled"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase idle transport paused loops 0 master null",
+      "loops 0",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to tap record → handleStartRecording → beginRecording free take"
+}

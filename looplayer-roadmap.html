@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>looplayer — runway roadmap · audio-first</title>
+<style>
+  :root {
+    --bg: #0a0d14; --panel: #111a2e; --card: rgba(18,24,36,.72);
+    --line: rgba(245,240,232,.12); --gold: #d4a84b; --green: #22d3ee;
+    --ink: #f5f0e8; --mut: rgba(245,240,232,.55); --red: #fb7185;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Avenir Next", "Helvetica Neue", sans-serif; font-weight: 300;
+  }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(10,13,20,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line); padding: 14px 22px;
+  }
+  h1 { font-weight: 100; letter-spacing: 6px; font-size: 17px; margin: 0; }
+  h1 span { color: var(--gold); }
+  .sub { color: var(--mut); font-size: 12px; letter-spacing: .4px; margin-top: 4px; }
+  .bar-row { display: flex; gap: 18px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .meter { flex: 1; min-width: 180px; }
+  .meter label { font-size: 10px; letter-spacing: 2px; color: var(--mut); }
+  .track { height: 6px; border-radius: 3px; background: rgba(245,240,232,.1); margin-top: 4px; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), #e6c166); transition: width .4s; }
+  .fill.all { background: linear-gradient(90deg, var(--violet), var(--green)); }
+  .btnrow { display: flex; gap: 10px; }
+  button {
+    font-family: inherit; font-weight: 300; cursor: pointer;
+    background: rgba(245,240,232,.06); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 12px;
+    padding: 8px 14px; font-size: 12px; letter-spacing: 1px;
+  }
+  button:hover { border-color: var(--gold); }
+  button.gold { border-color: var(--gold); color: var(--gold); }
+  main { display: flex; gap: 0; align-items: flex-start; }
+  #map { display: flex; gap: 14px; padding: 20px 22px; overflow-x: auto; flex: 1; }
+  .phase { min-width: 250px; max-width: 250px; }
+  .phase h2 {
+    font-weight: 100; font-size: 12px; letter-spacing: 3px; color: var(--gold);
+    border-bottom: 1px solid var(--line); padding-bottom: 8px; margin: 0 0 12px;
+  }
+  .phase h2 small { display: block; color: var(--mut); letter-spacing: .5px; font-size: 11px; margin-top: 3px; }
+  .node {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 10px 12px; margin-bottom: 10px; cursor: pointer; position: relative;
+  }
+  .node:hover { border-color: var(--gold); }
+  .node.done { opacity: .62; border-color: rgba(34,211,238,.4); }
+  .node.done .ttl { text-decoration: line-through; }
+  .node .id {
+    font-size: 10px; letter-spacing: 2px; color: var(--gold);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .node .ttl { font-size: 13.5px; margin-top: 3px; line-height: 1.35; }
+  .node input[type=checkbox] { accent-color: var(--green); width: 15px; height: 15px; cursor: pointer; }
+  .node.blocked { opacity: .45; }
+  .node.secret { border-style: dashed; border-color: rgba(167,139,250,.5); }
+  .node.locked { filter: blur(3px); pointer-events: none; user-select: none; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 4px; background: var(--mut); margin-right: 6px; }
+  .dot.done { background: var(--green); }
+  #panel {
+    width: 380px; min-width: 380px; border-left: 1px solid var(--line);
+    padding: 20px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    background: rgba(17,26,46,.6); display: none;
+  }
+  #panel.open { display: block; }
+  #panel h3 { font-weight: 100; letter-spacing: 2px; font-size: 15px; margin: 0 0 2px; }
+  #panel .pid { color: var(--gold); font-size: 11px; letter-spacing: 2px; }
+  #panel p { font-size: 13px; line-height: 1.55; color: var(--ink); }
+  #panel h4 { font-size: 10px; letter-spacing: 2px; color: var(--mut); margin: 16px 0 6px; font-weight: 300; }
+  pre {
+    background: rgba(0,0,0,.4); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; font-size: 11.5px; line-height: 1.5; white-space: pre-wrap;
+    font-family: ui-monospace, monospace; max-height: 300px; overflow-y: auto;
+  }
+  ul.gate { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; }
+  ul.gate li.pass { color: var(--green); }
+  .copy { font-size: 11px; padding: 5px 10px; margin-top: 6px; }
+  #masterModal {
+    display: none; position: fixed; inset: 0; z-index: 50;
+    background: rgba(5,7,12,.8); align-items: center; justify-content: center;
+  }
+  #masterModal.open { display: flex; }
+  #masterCard {
+    width: min(760px, 92vw); max-height: 88vh; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--gold); border-radius: 18px; padding: 24px;
+  }
+  #masterCard h3 { font-weight: 100; letter-spacing: 3px; margin-top: 0; }
+  #toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: #1a2233; border: 1px solid var(--gold); color: var(--ink);
+    padding: 10px 18px; border-radius: 12px; font-size: 13px; display: none; z-index: 60;
+  }
+  .deps { font-size: 11px; color: var(--mut); margin-top: 6px; }
+  @media (max-width: 900px) {
+    #panel { position: fixed; right: 0; top: 0; z-index: 40; background: #0d1322; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>LOOPLAYER <span>· runway roadmap</span></h1>
+  <div class="sub">audio-first loop layering through the microphone · every technical step to a fundamentally perfect run · video rides the mystery track</div>
+  <div class="bar-row">
+    <div class="meter"><label>core audio runway</label><div class="track"><div class="fill" id="fillCore"></div></div></div>
+    <div class="meter"><label>everything incl. mysteries</label><div class="track"><div class="fill all" id="fillAll"></div></div></div>
+    <div class="btnrow">
+      <button class="gold" id="btnMaster">orchestration master prompt</button>
+      <button id="btnMystery">reveal mysteries</button>
+      <button id="btnReset">reset checks</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="map"></div>
+  <aside id="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="pid" id="pId"></div>
+      <button class="copy" id="btnClosePanel" style="margin:0">close</button>
+    </div>
+    <h3 id="pTitle"></h3>
+    <p id="pDesc"></p>
+    <h4>worker prompt — completes this node</h4>
+    <pre id="pPrompt"></pre>
+    <button class="copy" id="btnCopyPrompt">copy prompt</button>
+    <h4>gated pass — all must hold</h4>
+    <ul class="gate" id="pGate"></ul>
+    <h4>depends on</h4>
+    <div class="deps" id="pDeps"></div>
+  </aside>
+</main>
+<div id="masterModal">
+  <div id="masterCard">
+    <h3>orchestration master prompt</h3>
+    <p style="font-size:12.5px;color:var(--mut)">the supervisor contract — delegate in waves, wait with patience, gate every node, proceed on pass. copy into a fresh supervisor session.</p>
+    <pre id="masterText" style="max-height:52vh"></pre>
+    <div class="btnrow" style="margin-top:12px">
+      <button class="gold" id="btnCopyMaster">copy master prompt</button>
+      <button id="btnCloseMaster">close</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const PHASES = [
+{ name: "0 · shipped spine", note: "already in the tree — verified green",
+  nodes: [
+    { id: "0.1", t: "take-landing engine", d: "restart-together clock, ready-gate seeks, drag-storm collapse with settle re-anchor, continuous play-and-record session. takes land and loop together.", p: "verify the landing path end to end: RECORDING_COMPLETE always restarts the clock from 0, kickoff waits readyToPlay, trim storms collapse inside 350ms, the os session never flips per take. run jest + specs M03/M06/M12. report any mid-cycle join or stall.", g: ["jest green", "specs M03/M06/M12 green"], deps: [] },
+    { id: "0.2", t: "recovery + observability", d: "RECORDING_FAILED parks transport on abort; device trap forwards uncaught errors to metro; the watcher files the inbox and pings.", p: "verify abort parks (idle/playing), trap import in _layout, watcher agent loaded and firing on a synthetic error. run jest. report gaps in the capture chain.", g: ["jest green incl. abort tests", "watcher loaded + fires"], deps: [] },
+    { id: "0.3", t: "audio-first mix", d: "web single-clock buffer engine (drift impossible); native all-layer ±0.5% rate trim with root-steered master; muted picture heads.", p: "verify engine voices lock on stack-2 flows, native trims converge, no double audio on web. run full suite once. report drift evidence or decode failures.", g: ["suite 24/24 green"], deps: [] },
+    { id: "0.4", t: "studio + export surface", d: "cassette deck, named save with finalize entry, move/duplicate, wav + mp4 export with manifest.", p: "verify M14 end to end (duplicate, move, wav download) plus save-sheet naming round trip. run spec M14. report export gaps.", g: ["spec M14 green incl. wav download"], deps: [] },
+  ]},
+{ name: "1 · capture", note: "mic-first record path — every take starts clean",
+  nodes: [
+    { id: "1.1", t: "input signal chain", d: "gain staging, live metering both platforms (web analyser exists; native meter is new), calibrated green/yellow/red — plus take validation: silence, clipping, and dc-offset detect with named rejections instead of mystery silence.", p: "in /Users/stevenjackson/Documents/DEVELOPMENT/CURRENT/looplayer: rebuild live mic metering behind one hook (useInputLevels, native + web) calibrated to a -12dbfs reference; add analyze guards (rms floor, peak ceiling, dc bias) with named toasts. wire meter into RecordButton halo + CameraStage. typecheck + jest (synthetic buffers) + spec M03. done when levels track voice on both platforms and dead takes explain themselves.", g: ["typecheck clean", "jest green", "device: meter tracks voice, muted-mic take warns"], deps: ["0.2"] },
+    { id: "1.2", t: "hostile-environment capture", d: "denied/revoked permissions with guided recovery, interruptions (call, siri, alarm, background) aborting gracefully into parked takes — never a wedge.", p: "in the looplayer repo: map every permission state for camera+mic (ios+android+web) with settings-deep-link recovery; hook AppState + audio interruptions into abortRecording with partial-take parking and resume copy. typecheck + specs M01/M02/M03. done when deny-then-grant and call-mid-take both recover cleanly on device.", g: ["specs M01-M03 green", "device: deny round trip + call parks clean"], deps: ["0.2"] },
+  ]},
+{ name: "2 · timing core", note: "the clock everything stands on",
+  nodes: [
+    { id: "2.1", t: "master clock + tempo map", d: "web position derived from the audio clock; native immune to ntp jumps with foreground re-anchor; root retime with mixed-length windows fully defined, tested, documented.", p: "in the looplayer repo: derive web getPlaybackPosition from ctx.currentTime against the master epoch; re-anchor native epoch on foreground; specify len!=md behavior (layers keep windows, master re-anchors, per-layer modulo) with machine + provider unit tests. typecheck + jest + full suite. done when background cycles and mixed retimes never wedge.", g: ["jest green (mixed-window cases)", "suite 24/24 green", "device: background 30s returns in phase"], deps: ["0.1"] },
+    { id: "2.2", t: "boundary system", d: "count-in where click, haptic, and visual agree within 20ms; one-tap latency profiles per device; adaptive seek lead replacing the fixed 150ms (40ms floor kept).", p: "in the looplayer repo: align count-in trigger/click/flash to one boundary timestamp with [count-in] telemetry; build the latency probe storing ms per device model; drive count-in lead and SEEK_LEAD from profile + late-timer stats (40–250ms). typecheck + jest + specs M06-M09. done when arms agree ≤20ms and slow androids stay in sync.", g: ["specs M06-M09 green", "device: 3/3 arms agree, leads differ per device"], deps: ["2.1"] },
+    { id: "2.3", t: "telemetry spine", d: "one observability story: per-layer drift lines, tap-to-sound timings with budgets enforced, dev bound asserts — all flowing to the inbox (with a paste fallback when the phone is away from metro).", p: "in the looplayer repo: emit [drift] per layer per boundary, instrument transition timestamps with a budget table (arm<300ms, stop→audible<600ms, drag→sound<400ms) enforced by a perf spec, add dev asserts (subscribers≤8, players≤6, urls≤12, voices≤5). document the away-from-metro paste fallback. typecheck + perf spec. done when a 5-minute 5-layer soak reports numbers inside every bound.", g: ["perf spec green", "5-min soak inside bounds"], deps: ["0.3"] },
+  ]},
+{ name: "3 · layering runway", note: "tap to stacked sound in seconds",
+  nodes: [
+    { id: "3.1", t: "edit surface", d: "envelope precision (snap feel, beat-step nudge, numeric ms entry for coarse thumbs) plus undo: undelete the last removed layer, restore the last discarded take.", p: "in the looplayer repo: verify snap + nudge paths, add numeric start/end entry to the re-edit sheet, add UNDO intent (in-memory last-removed + last-discarded with toast action) with machine tests. typecheck + jest + spec M12. done when delete→undo restores sound and phrases land exact.", g: ["jest green (undo + mixed cases)", "spec M12 green", "device: phrase lands exact"], deps: ["0.3"] },
+    { id: "3.2", t: "layer ops verified", d: "move/duplicate/mute/solo/delete/max-cap prove out with fingers on two phones, not just headless chrome.", p: "in the looplayer repo: no code — device verification pass of M12+M14 flows (move both dirs, duplicate 4→5, duplicate at 5 blocked, mute+solo combos, delete confirm). file results. done when the checklist passes on two phones.", g: ["device checklist 2 phones green"], deps: ["0.4"] },
+    { id: "3.3", t: "first-run coaching", d: "permission priming copy, ghost envelope invitation, three-tap first loop: a new user stacks sound in under a minute with zero manual.", p: "in the looplayer repo: priming sheet before system dialogs, ghost envelope copy pass, measure taps-to-first-stack. typecheck + spec M00-M03. done when a fresh install stacks in <60s.", g: ["spec M00-M03 green", "device: fresh install <60s"], deps: ["1.2"] },
+  ]},
+{ name: "4 · monitor + click", note: "what the performer hears",
+  nodes: [
+    { id: "4.1", t: "output routing matrix", d: "monitor-only click proof across headphones/bt/earpiece/speaker/auto with monitor on/off, plus silent-mode, ducking, and call-waiting behavior — one matrix, documented, all green.", p: "in the looplayer repo: run the full route × monitor × ringer × interruption matrix on two phones, fix escapes via the monitorRoute gate and audio-mode settings, document the matrix in-repo. typecheck. done when no combination surprises.", g: ["device matrix green (2 phones)", "matrix doc in repo"], deps: [] },
+    { id: "4.2", t: "click + monitor feel", d: "accents on the one, optional subdivision and count-in bars, per-route latency table published honestly.", p: "in the looplayer repo: accent downbeat everywhere, add subdivision toggle (8ths) + 1-bar count-in option, measure tap-to-monitor ms per route into a table. typecheck + spec M06. done when the click grooves at 90 and 140bpm.", g: ["spec M06 green", "device: feels musical", "latency table in repo"], deps: ["2.2"] },
+  ]},
+{ name: "5 · sessions + compile", note: "keep everything, ship everywhere",
+  nodes: [
+    { id: "5.1", t: "session durability", d: "storage migration with repair (drop dead takes, keep live ones with notice), dead-file badges, versioned manifest with round-trip lock.", p: "in the looplayer repo: add migrate() for stored sessions, repair flow for half-dead slots, version the manifest with build→validate→build unit tests, verify old bundles load. typecheck + jest + settings spec. done when an old install migrates without loss.", g: ["jest green (migration + round-trip)", "device: old install migrates"], deps: ["0.4"] },
+    { id: "5.2", t: "song management", d: "rename, duplicate song, delete with confirm — names everywhere lists appear.", p: "in the looplayer repo: add rename + duplicate-song + delete-with-confirm to the save sheet and all three lists. typecheck + spec M14. done when project management needs no code.", g: ["spec M14 green", "device: rename round trip"], deps: ["5.1"] },
+    { id: "5.3", t: "export + share complete", d: "mp3 via lamejs beside wav with optional normalize, one format matrix, one-gesture-per-file web delivery, native share per format with fallbacks.", p: "in the looplayer repo: add lamejs mp3 export + peak normalize toggle, write the format matrix doc, verify web downloads and native shares per format with error copy on every failure. typecheck + M14 wav+mp3 download asserts. done when every format leaves the device first try.", g: ["spec M13/M14 green (wav+mp3)", "device: every format shares"], deps: ["5.1"] },
+  ]},
+{ name: "6 · performance + battery", note: "five layers, all afternoon",
+  nodes: [
+    { id: "6.1", t: "resource bounds", d: "decode budgets with progress ui past thresholds, take-length guidance, opfs + native cache bounds with oldest-first eviction.", p: "in the looplayer repo: warn past 60s takes, progress for decodes over 1s, survey native cache growth and bound it with eviction (sessions keep manifests). typecheck + spec M10. done when a week of use stays flat and long takes stay responsive.", g: ["spec M10 green", "device: week-flat, 60s take responsive"], deps: ["5.1"] },
+    { id: "6.2", t: "background + thermal", d: "background recording policy stated and honored; thermal throttle degrades preview first, fx second, voices never.", p: "in the looplayer repo: define the background policy, implement the thermal degrade order, document both. typecheck. done when the doc matches device behavior under load.", g: ["policy doc matches device"], deps: ["1.2"] },
+  ]},
+{ name: "7 · verification harness", note: "prove it, every release",
+  nodes: [
+    { id: "7.1", t: "e2e audio assertions", d: "tests hear: waveform energy checks on committed takes, silence-take detection, mix voice counts.", p: "in the looplayer repo: extend e2e with audio assertions (decode take blobs, assert rms floors, assert engine voice count via __looplayer). keep runtime sane. done when a silent commit fails the suite.", g: ["suite green + catches silence"], deps: ["0.5"] },
+    { id: "7.2", t: "device measurement protocol", d: "two-phone clap test, latency Clarence doc, drift soak procedure — the human-side instruments.", p: "in the looplayer repo docs: write the clap-test + soak procedure step by step so any tester reproduces numbers. no code. done when two testers produce matching numbers.", g: ["two testers agree"], deps: ["2.4"] },
+    { id: "7.3", t: "release checklist", d: "one gate bundle per release: typecheck, jest, suite, device smoke, notes. no release without all green.", p: "in the looplayer repo: write RELEASE.md checklist + a single verify script (typecheck→jest→suite→report). run it once end to end. done when the script passes clean.", g: ["verify script green"], deps: ["7.1"] },
+  ]},
+{ name: "mystery · video track", note: "sealed until the core runway proves out — picture returns as a citizen", secret: true,
+  nodes: [
+    { id: "V.1", t: "❖ picture returns, locked to master", d: "sealed: unmute video heads behind a flag; frame scheduler slaved to the mix clock — video never leads, only follows; drop frames before dropping beats.", p: "sealed mystery step — revealed when the core runway completes. direction: VIDEO_CITIZEN flag, audio stays engine-owned, scheduler reads mix position.", g: ["revealed on core green"], deps: [], secret: true },
+    { id: "V.2", t: "❖ modular video fx playground", d: "sealed: per-layer video fx with the same preset language as audio, gpu-cheap first, post-safe always.", p: "sealed mystery step. direction: preset chain mirrored from audio fx.", g: ["revealed on core green"], deps: [], secret: true },
+    { id: "V.3", t: "❖ mp4 assembly", d: "sealed: engine-backed composite assembly; web capture fallback stays.", p: "sealed mystery step. direction: native engine composes mp4; web keeps captureStream.", g: ["revealed on core green"], deps: [], secret: true },
+    { id: "V.4", t: "❖ capture engine", d: "sealed: thermal-aware preview scaling plus frame-accurate bracket trimming with audio-matched windows.", p: "sealed mystery step. direction: preview fps ladder keyed to thermal state; brackets quantize video frames to audio samples.", g: ["revealed on core green"], deps: [], secret: true },
+  ]},
+];
+
+const MASTER_PROMPT = `you are the supervisor for the looplayer runway build. the roadmap lives in this chat (nodes with ids, worker prompts, gates, dependencies). your job: move every core node to checked, in waves, never skipping a gate.
+
+state
+- before every wave, list each node as done / open / blocked (blocked = any dep unchecked). work only open nodes.
+- keep your own checklist in chat every wave (you cannot click the roadmap page — the human mirrors your verdicts onto it). trust gates, not memory.
+
+wave protocol
+1. select the next wave: all open nodes whose deps are done, max 3 in parallel. independent nodes share a wave; dependent nodes never do.
+2. delegate: spawn one subagent per node. each subagent gets ONLY its node worker prompt verbatim + this instruction: "work in /Users/stevenjackson/Documents/DEVELOPMENT/CURRENT/looplayer on branch dev/looplayer-2.0. touch nothing outside the node scope. when the gate commands pass, write a completion file to /tmp/runway-<id>.done containing the gate outputs, then stop."
+3. wait: after spawning, sleep and poll for completion files every 60 seconds. minimum patience per wave: unit/type waves 10 minutes, suite waves 20 minutes, device waves 24 hours (device needs the human; park the wave and continue other waves meanwhile).
+4. wake: the moment a completion file lands, read it and run the node's gate commands yourself (typecheck: npm run typecheck --silent · unit: npx jest --silent · e2e: npx playwright test --grep <moment> · device: ask the human for the checklist result).
+5. confirm: gate fully green → mark the node checked in the roadmap and announce it. any red → one retry: respawn the same subagent with the failure output appended. second red → park the node, record the blocker, continue the wave's siblings, escalate to the human.
+
+rubric (every node, every time)
+- type-affecting change: typecheck clean, zero new warnings.
+- logic change: jest green, new behavior covered by a new test.
+- flow change: the named e2e moment green on iphone14; full suite green before closing a phase.
+- device-tagged gate: human-measured numbers pasted in chat; never mark on estimate. when the phone is away from metro, inbox lines arrive by tester paste instead of watcher — same format, same gates.
+- flake policy: a gate that passes solo but fails in-suite gets one solo rerun, then a quarantine note — never a silent skip.
+
+patience rules
+- never cancel a wave early because one node is slow; slow nodes get their full budget.
+- never mark done from a subagent's word alone — only from gate output you ran or saw.
+- metro stays up the whole run (expo ritual). if metro dies, revive first, then resume polling — never gate against a dead server.
+- end every wave with a two-line report: what passed, what is parked.
+
+escalation
+- park after two reds, conflicting gates, or any gate requiring a product decision. state the blocker, the evidence, and the exact question. then keep working everything unblocked.`;
+
+const STORE_KEY = "looplayer-runway-v1";
+let revealed = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+  var checks = saved.checks || {};
+  revealed = !!saved.revealed;
+} catch { var checks = {}; }
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  setTimeout(() => (t.style.display = "none"), 2600);
+}
+function save() {
+  localStorage.setItem(STORE_KEY, JSON.stringify({ checks, revealed }));
+}
+function allNodes() { return PHASES.flatMap((p) => p.nodes); }
+function coreNodes() { return allNodes().filter((n) => !n.secret); }
+function coreDone() { return coreNodes().every((n) => checks[n.id]); }
+function depsMet(n) { return (n.deps || []).every((d) => checks[d]); }
+
+function render() {
+  const map = document.getElementById("map");
+  map.innerHTML = "";
+  const showSecret = revealed || coreDone();
+  PHASES.forEach((ph) => {
+    if (ph.secret && !showSecret) return;
+    const col = document.createElement("div");
+    col.className = "phase";
+    const done = ph.nodes.filter((n) => checks[n.id]).length;
+    col.innerHTML = `<h2>${ph.name} · ${done}/${ph.nodes.length}<small>${ph.note}</small></h2>`;
+    ph.nodes.forEach((n) => {
+      const el = document.createElement("div");
+      const isDone = !!checks[n.id];
+      const blocked = !isDone && !depsMet(n);
+      el.className = "node" + (isDone ? " done" : "") + (blocked ? " blocked" : "") + (n.secret ? " secret" : "");
+      el.innerHTML = `<div class="id"><span><span class="dot${isDone ? " done" : ""}"></span>${n.id}</span><input type="checkbox" ${isDone ? "checked" : ""} /></div><div class="ttl">${n.t}</div>${(n.deps || []).length ? `<div class="deps">needs ${(n.deps || []).join(", ")}</div>` : ""}`;
+      el.querySelector("input").addEventListener("click", (ev) => ev.stopPropagation());
+      el.querySelector("input").addEventListener("change", (ev) => {
+        if (ev.target.checked && !depsMet(n)) {
+          ev.target.checked = false;
+          toast(`${n.id} waits on ${(n.deps || []).filter((d) => !checks[d]).join(", ")}`);
+          return;
+        }
+        if (ev.target.checked) checks[n.id] = true; else delete checks[n.id];
+        save(); render();
+      });
+      el.addEventListener("click", () => openPanel(n));
+      col.appendChild(el);
+    });
+    map.appendChild(col);
+  });
+  const core = coreNodes();
+  const cd = core.filter((n) => checks[n.id]).length;
+  document.getElementById("fillCore").style.width = (100 * cd / core.length).toFixed(1) + "%";
+  const all = allNodes();
+  const ad = all.filter((n) => checks[n.id]).length;
+  document.getElementById("fillAll").style.width = (100 * ad / all.length).toFixed(1) + "%";
+  document.getElementById("btnMystery").textContent =
+    revealed ? "hide mysteries" : coreDone() ? "mysteries unlocked" : "reveal mysteries";
+}
+
+function openPanel(n) {
+  document.getElementById("panel").classList.add("open");
+  document.getElementById("pId").textContent = n.id + (n.secret ? " · mystery" : "");
+  document.getElementById("pTitle").textContent = n.t;
+  document.getElementById("pDesc").textContent = n.d;
+  document.getElementById("pPrompt").textContent = n.p;
+  document.getElementById("pGate").innerHTML = n.g.map((g) => `<li>${g}</li>`).join("");
+  document.getElementById("pDeps").textContent = (n.deps || []).length ? n.deps.join(", ") : "none — cleared for takeoff";
+}
+
+document.getElementById("btnClosePanel").addEventListener("click", () => {
+  document.getElementById("panel").classList.remove("open");
+});
+document.getElementById("btnCopyPrompt").addEventListener("click", () => {
+  navigator.clipboard.writeText(document.getElementById("pPrompt").textContent)
+    .then(() => toast("worker prompt copied"));
+});
+document.getElementById("masterText").textContent = MASTER_PROMPT;
+document.getElementById("btnMaster").addEventListener("click", () => {
+  document.getElementById("masterModal").classList.add("open");
+});
+document.getElementById("btnCloseMaster").addEventListener("click", () => {
+  document.getElementById("masterModal").classList.remove("open");
+});
+document.getElementById("btnCopyMaster").addEventListener("click", () => {
+  navigator.clipboard.writeText(MASTER_PROMPT).then(() => toast("master prompt copied"));
+});
+document.getElementById("btnMystery").addEventListener("click", () => {
+  revealed = !revealed; save(); render();
+  toast(revealed ? "mysteries revealed" : "mysteries sealed");
+});
+document.getElementById("btnReset").addEventListener("click", () => {
+  if (!confirm("clear all checks?")) return;
+  checks = {}; save(); render();
+});
+document.getElementById("masterModal").addEventListener("click", (e) => {
+  if (e.target.id === "masterModal") e.target.classList.remove("open");
+});
+
+// phase 0 shipped — pre-check it.
+["0.1","0.2","0.3","0.4"].forEach((id) => { checks[id] = true; });
+save();
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+{
+  "moment": "M12",
+  "code": "STACK_MANAGEMENT",
+  "title": "Edit, mute, solo, delete, re-anchor tempo",
+  "timestamp": "2026-10-20T06:39:33.439Z",
+  "expected": {
+    "phase": "finalized",
+    "transport": "running",
+    "controls": [
+      "tap row → startEditLoop RE-EDIT LAYER N Slide bracket",
+      "re-edit VerticalFader volumeProp onVolumeChange updateLoopTrack confirm Save Changes browser-confirm",
+      "solo/mute/delete-layer-N volume fader, trash CLEAR_ALL Alert STOP_CLOCK CLEAR_MASTER phase idle",
+      "delete root re-anchor master nextMaster updated[0].endTrim-startTrim toast Tempo re-anchored"
+    ],
+    "sideEffects": [
+      "EDIT_LOOP canEditLoop playing||finalized editingLoop set",
+      "CONFIRM_EDIT clamp start map SAVE_LOOPS, CANCEL_EDIT clear",
+      "REMOVE_LOOP revoke blob DELETE_SERVER_LOOP SAVE_LOOPS if 0 loops idle master null STOP_CLOCK",
+      "updateLoopTrack bypasses machine persistLoops 180ms"
+    ],
+    "selectors": [
+      "getByLabel(/Layer 1 — swipe/)",
+      "getByLabel('Mute layer 1')",
+      "getByLabel('Mute layer 1')",
+      "getByTestId('delete-layer-2')"
+    ]
+  },
+  "actual": {
+    "phase": "finalized",
+    "transport": "running",
+    "loops": 5,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByLabel(/Layer 1 — swipe/)",
+      "getByLabel('Mute layer 1')",
+      "getByLabel('Mute layer 1')",
+      "getByTestId('delete-layer-2')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase finalized transport running loops 5 master 1308.0999999996275",
+      "loops 5",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to edits keep master sync, filterLiveLoops on load"
+}

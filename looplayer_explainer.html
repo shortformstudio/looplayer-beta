@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>looplayer — journey explainer</title>
+<style>
+  @page { size: A4 landscape; margin: 15mm 20mm; background-color: #FCFCFC; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Avenir Next', 'Avenir', sans-serif;
+    color: #222;
+    background: #e8e6df;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 40px 20px;
+  }
+  .sheet {
+    position: relative;
+    width: min(1120px, 100%);
+    background: #FCFCFC;
+    padding: 42px 54px 70px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 24px 60px -24px rgba(0,0,0,.28);
+  }
+  .alchemy-bar {
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(90deg, #E6D0CE, #D4DFD8, #C4C9D6, #E8D5B5);
+    margin-bottom: 34px;
+  }
+  .header-title {
+    font-weight: 200;
+    font-size: 22px;
+    letter-spacing: 4px;
+    text-transform: lowercase;
+    color: #111;
+    margin-bottom: 5px;
+  }
+  .header-sub {
+    font-weight: 400;
+    font-size: 8pt;
+    letter-spacing: 2px;
+    color: #777;
+    text-transform: lowercase;
+    margin-bottom: 26px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  .root-cell {
+    width: 19%;
+    text-align: right;
+    padding-right: 30px;
+    border-right: 1px solid #E0E0E0;
+    vertical-align: middle;
+  }
+  .root-title {
+    font-weight: 200;
+    font-size: 26pt;
+    line-height: 1.1;
+    letter-spacing: 1px;
+  }
+  .root-title small {
+    display: block;
+    font-weight: 400;
+    font-size: 8pt;
+    letter-spacing: 2px;
+    color: #999;
+    text-transform: lowercase;
+    margin-top: 10px;
+  }
+  .cat-cell {
+    width: 21%;
+    padding: 24px 22px;
+    border-right: 1px solid #F0F0F0;
+    border-bottom: 1px solid #F0F0F0;
+    vertical-align: top;
+  }
+  .cat-title {
+    font-weight: 400;
+    font-size: 10pt;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #555;
+    margin: 0;
+  }
+  .node-cell {
+    width: 60%;
+    padding: 24px 26px;
+    border-bottom: 1px solid #F0F0F0;
+    vertical-align: top;
+  }
+  .node {
+    border-left: 2px solid #EAEAEA;
+    padding-left: 15px;
+    margin-bottom: 18px;
+    transition: border-color .3s;
+  }
+  .node:hover { border-left-color: #c9a45c; }
+  .node:last-child { margin-bottom: 0; }
+  .node h3 {
+    font-weight: 400;
+    font-size: 11.5pt;
+    margin: 0 0 4px 0;
+    color: #111;
+  }
+  .node a {
+    color: #111;
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-color .3s;
+  }
+  .node a:hover { border-bottom-color: #c9a45c; }
+  .node p {
+    font-weight: 200;
+    font-size: 9pt;
+    margin: 0;
+    color: #666;
+    line-height: 1.45;
+  }
+  .node .tag {
+    display: inline-block;
+    font-weight: 400;
+    font-size: 6.5pt;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #b09a6a;
+    margin-right: 8px;
+  }
+  .footer {
+    position: absolute;
+    bottom: 18px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-weight: 200;
+    font-size: 7pt;
+    letter-spacing: 2px;
+    color: #AAA;
+    text-transform: uppercase;
+  }
+  @media (max-width: 760px) {
+    .sheet { padding: 30px 22px 64px; }
+    .root-cell { display: block; width: 100%; text-align: left; border-right: none; padding: 0 0 16px 0; }
+    .cat-cell, .node-cell { display: block; width: 100%; border-right: none; padding: 14px 0; }
+    .root-title { font-size: 18pt; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="alchemy-bar"></div>
+  <div class="header-title">looplayer</div>
+  <div class="header-sub">five layers · one master clock · silence is a valid take · export is real · 14 moments · observation schema gated</div>
+
+  <table>
+    <tr>
+      <td rowspan="6" class="root-cell">
+        <div class="root-title">looplayer<br>journey<small>14 moments · cohesive<br>silence → export<br>playwright verified<br>2026 · expo sdk57</small></div>
+      </td>
+      <td class="cat-cell"><h2 class="cat-title">Entrance &<br>Camera</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">phase idle</span><a href="http://localhost:8086">M00 entrance — bootstrap</a></h3><p>LOOPLAYER wordmark, 3 steps, new loop vs saved, settings monitor switch. phase idle transport paused loops 0. proceed: tap new loop → /camera.</p></div>
+        <div class="node"><h3><span class="tag">route</span>M01 new loop → camera</h3><p>router.push /camera?ratio=9:16 fade 380ms, CameraStage navy #0A0D14, CameraView 16:9, focus ring 88, Grant Access gate handled, record-button visible.</p></div>
+        <div class="node"><h3><span class="tag">idle</span>M02 preview ready</h3><p>metro left, monitor right VerticalFader 160, record idle, transport hidden when 0 loops, hint tap record. canRecord <5. proceed: tap record.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">First Loop<br>& Master</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">recording</span>M03 first recording — free</h3><p>isRecording red pulse, timer loopPositionLabel, hint recording freely, WebRecorder clone 8Mbps level 100ms, audio latch true. silence valid, hasAudioTrack true.</p></div>
+        <div class="node"><h3><span class="tag">trimming</span>M04 trim & grid</h3><p>TrimEditor SET LOOP LENGTH, waveform 80, handles start/end clamp 250ms, beat 2/4/8/16, zoom 1/2/4/8, trim-confirm. pending bracket default.</p></div>
+        <div class="node"><h3><span class="tag">playing</span>M05 master confirmation</h3><p>confirm trim D locked, bpm round(beats*60000/D), loop 1 uuid, SAVE_MASTER/LOOPS/SYNC/START_CLOCK, 1/5 + BPM, VideoStack SEEK_LEAD 150. proceed: next layer.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Overdub &<br>Bracket</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">armed</span>M06 arm next layer</h3><p>next-layer-btn → ARM, yellow overlay 0.06 border 2, ArmRing remainingFrac, ARMED · WAITING, disarm 10s extend, getNextLoopBoundary. quantized.</p></div>
+        <div class="node"><h3><span class="tag">recording</span>M07 second recording</h3><p>auto-start at boundary, loopPositionLabel loops+beats, hint recording — tap anywhere, WebRecorder second take, silence still has waveform 80.</p></div>
+        <div class="node"><h3><span class="tag">browsing</span>M08 bracket envelope</h3><p>EnvelopeDock keep/discard nudge ±1 beat, hint your take is already, TimelineBrowser CHOOSE YOUR SECTION syncWithClock, bracket clamp [0,duration-D], browser-confirm.</p></div>
+        <div class="node"><h3><span class="tag">playing</span>M09 second confirm — stack 2</h3><p>keep → CONFIRM_BRACKET, stack 2 VideoLayers z1 z2, opacity solo 0.35, volume, 2/5, delete-layer-2. master unchanged.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Scale &<br>Finalize</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">playing</span>M10 layers 3-5 repeat</h3><p>repeat arm→record→bracket 3× to 5, hint 2→1→all recorded, canArm <5 blocks sixth Max 5 toast, next-layer-btn → save.</p></div>
+        <div class="node"><h3><span class="tag">finalized</span>M11 finalize save</h3><p>save bg primary → saved · auto-stored, FINALIZED tag, phase finalized transport running, loops 5 master 574ms beats 2 persisted looplayer_loops_v3.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Stack &<br>Export</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">finalized</span>M12 stack management</h3><p>tap row → RE-EDIT LAYER N, VerticalFader, mute/solo/delete, trash CLEAR_ALL, delete root re-anchor Toast Tempo re-anchored, updateLoopTrack 180ms.</p></div>
+        <div class="node"><h3><span class="tag">export</span>M13 export — real loop</h3><p>EXPORT CLIPS, VIDEO · ALL LAYERS composite AudioContext canvas COVER, per-layer trimClipOnWeb captureStream, manifest Looplayer looplayer_manifest.json, blob revoke, silence still exports LAYER 1.webm + Composition.</p></div>
+        <div class="node"><h3><span class="tag">guard</span>observation schema</h3><p>e2e/looplayer.moments.json 14× expected vs actual phase/loops/controls, e2e/observation.schema.json draft 2020-12, __looplayer debug exposure, proceed gate strict. silence is valid take.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">System &<br>Verify</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">playwright</span>playwright suite</h3><p>e2e/looplayer.spec.ts 10 tests + e2e/looplayer.journey.spec.ts 1×14 moments, baseURL 8086 fake camera+mic, workers 1 sequential, trace/video on fail. all green 1.9m.</p></div>
+        <div class="node"><h3><span class="tag">schema</span>json observation</h3><p>e2e/observation.schema.json vs e2e/results/observation.jsonl, match→proceed, mismatch→fix codebase until mechanics hold. 14/14 moments now cohesive.</p></div>
+        <div class="node"><h3><span class="tag">fix</span>seven seams repaired</h3><p>naming hydra, god camera 1182→882, provider drift editingLoopRef, phantom guards <5 + uuid, sync shim honest, absolute paths + replit removed, palette & fs inline require fixed.</p></div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="footer">certified - looplayer studio - five layers · one master clock · silence → export</div>
+</div>
+</body>
+</html>

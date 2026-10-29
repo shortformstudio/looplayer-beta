@@ -1,0 +1,55 @@
+{
+  "moment": "M03",
+  "code": "FIRST_RECORDING",
+  "title": "Free take — no master yet",
+  "timestamp": "2026-10-20T06:39:16.638Z",
+  "expected": {
+    "phase": "recording",
+    "transport": "paused",
+    "controls": [
+      "RecordButton isRecording red rounded 8 ring pulse",
+      "top timer loopPositionLabel or formatDuration recordingDuration 500ms",
+      "hint recording mm:ss — tap stop to drop the loop",
+      "WebRecorder clone tracks 8Mbps level probe 100ms"
+    ],
+    "sideEffects": [
+      "dispatch START_RECORDING phase recording recordingDuration 0 clear disarm",
+      "recordingStartTime nowMs interval 500ms",
+      "audioRecordMode latch true after queueAudioMode allowsRecording"
+    ],
+    "selectors": [
+      "getByText(/tap stop to drop the loop/)",
+      "getByTestId('record-button')"
+    ]
+  },
+  "actual": {
+    "phase": "recording",
+    "transport": "paused",
+    "loops": 0,
+    "masterDuration": null,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText(/tap stop to drop the loop/)",
+      "getByTestId('record-button')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase recording transport paused loops 0 master null",
+      "loops 0",
+      "beats 4"
+    ],
+    "errors": [],
+    "audio": {
+      "hasAudioTrack": true,
+      "blobSize": null,
+      "blobBytes": null,
+      "decodedSeconds": null,
+      "peakRms": null,
+      "waveformPoints": 0,
+      "isSilence": false
+    }
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to record ~2s then stop → stopAndMeasure → RECORDING_COMPLETE auto-commit"
+}

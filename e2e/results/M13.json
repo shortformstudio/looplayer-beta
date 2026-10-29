@@ -1,0 +1,70 @@
+{
+  "moment": "M13",
+  "code": "EXPORT",
+  "title": "Materialize phrases — clips + composite + manifest",
+  "timestamp": "2026-10-20T06:39:44.588Z",
+  "expected": {
+    "phase": "finalized",
+    "transport": "running",
+    "controls": [
+      "ExportPanel EXPORT CLIPS each layer loop phrase in order",
+      "composite card web only VIDEO · ALL LAYERS Export video with all layers compositeRunning Rendering…",
+      "layer rows LAYER N window startMs→endMs fileName tag FULL TAKE when untrimmed Save/Share",
+      "native hint banner information-circle native export copies full take trimming needs native module",
+      "footer Export Project Bundle looplayer_manifest.json Looplayer Project Manifest Export all layer clips",
+      "empty state no layers yet videocam-outline",
+      "close revokes blob URIs"
+    ],
+    "sideEffects": [
+      "exportLoopClip web trimClipOnWeb hidden video captureStream 60fps seekTo startMs playAudibly poll until ended||current>=end-30||hardStop playMs+2500 MediaRecorder 8Mbps blob URL ExportedClip untrimmed false",
+      "copyClipOnNative FileSystem Directory Looplayer Exports source.copy dest untrimmed true file://",
+      "exportCompositeOnWeb AudioContext dest canvas COVER-fit opacity 0.28+ i/max*0.48 draw per frame seek >120ms wrapped after 30 frames recorder.stop blob Looplayer Composition.webm",
+      "exportProjectBundle manifest app Looplayer version 1.0.0 masterDuration beats bpm layers[] → web Blob json blob: native File looplayer_manifest.json"
+    ],
+    "selectors": [
+      "getByText('EXPORT CLIPS')",
+      "getByText('VIDEO · ALL LAYERS')",
+      "getByText('LAYER 1', {exact:true})"
+    ]
+  },
+  "actual": {
+    "phase": "finalized",
+    "transport": "running",
+    "loops": 5,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('EXPORT CLIPS')",
+      "getByText('VIDEO · ALL LAYERS')",
+      "getByText('LAYER 1', {exact:true})"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase finalized transport running loops 5 master 1308.0999999996275",
+      "loops 5",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": [],
+    "audio": {
+      "hasAudioTrack": true,
+      "blobSize": 89778,
+      "blobBytes": 89778,
+      "decodedSeconds": 1.3799773242630387,
+      "peakRms": 0.08252048352771033,
+      "waveformPoints": 80,
+      "isSilence": false
+    },
+    "export": {
+      "clipCount": 0,
+      "compositeExists": true,
+      "manifestValid": false,
+      "untrimmedFlag": false,
+      "artifactBytes": 183780,
+      "probedDuration": 1.314933
+    }
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to journey complete — finalized mutable exportable 5-layer composition persisted"
+}

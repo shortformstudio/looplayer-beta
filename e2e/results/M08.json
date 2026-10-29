@@ -1,0 +1,55 @@
+{
+  "moment": "M08",
+  "code": "ENVELOPE_ON_TAKE",
+  "title": "Envelope opens on the landed take — layer 2 in the loop",
+  "timestamp": "2026-10-20T06:39:21.922Z",
+  "expected": {
+    "phase": "playing",
+    "transport": "running",
+    "controls": [
+      "LoopEnvelope inline on the newest take, drag to place the phrase",
+      "hint your take is in the loop — drag the envelope to place it",
+      "StackedTimeline 2 rows rooted bottom layer1 0 layer2 above"
+    ],
+    "sideEffects": [
+      "take auto-committed master-length window, pendingLoop null",
+      "restart-together epoch from 0, syncKey re-kickoffs both layers",
+      "envelopeLoopId newest take"
+    ],
+    "selectors": [
+      "getByText(/your take is in the loop/)",
+      "getByText('2/5')"
+    ]
+  },
+  "actual": {
+    "phase": "playing",
+    "transport": "running",
+    "loops": 2,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText(/your take is in the loop/)",
+      "getByText('2/5')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase playing transport running loops 2 master 1308.0999999996275",
+      "loops 2",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": [],
+    "audio": {
+      "hasAudioTrack": true,
+      "blobSize": 154182,
+      "blobBytes": 154182,
+      "decodedSeconds": 1.9799773242630385,
+      "peakRms": 0.09242618448529202,
+      "waveformPoints": 80,
+      "isSilence": false
+    }
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to stack plays together — both layers from the loop head"
+}

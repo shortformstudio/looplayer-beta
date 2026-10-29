@@ -1,0 +1,44 @@
+{
+  "moment": "M10",
+  "code": "LAYERS_3_5_REPEAT",
+  "title": "Fill to max — same quantized loop",
+  "timestamp": "2026-10-20T06:39:31.625Z",
+  "expected": {
+    "phase": "playing",
+    "transport": "running",
+    "controls": [
+      "next layer button next layer until loops==5 then save icon save-outline",
+      "hint 2 layers remaining → 1 remaining → all layers recorded",
+      "StackedTimeline rows 5 layerIndex reassigned on delete",
+      "beat grid locked after master no-op"
+    ],
+    "sideEffects": [
+      "canArm currentCount<5 blocks sixth rejected Max 5 layers reached toast",
+      "CONFIRM_BRACKET clamp start min(bracket,duration-D) volume 0-1"
+    ],
+    "selectors": [
+      "getByTestId('next-layer-btn')"
+    ]
+  },
+  "actual": {
+    "phase": "playing",
+    "transport": "running",
+    "loops": 5,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByTestId('next-layer-btn')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase playing transport running loops 5 master 1308.0999999996275",
+      "loops 5",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to at 5 layers arm blocked finalize primary"
+}

@@ -1,0 +1,45 @@
+{
+  "moment": "M11",
+  "code": "FINALIZE_SAVE",
+  "title": "Persist project — auto-stored session",
+  "timestamp": "2026-10-20T06:39:32.105Z",
+  "expected": {
+    "phase": "finalized",
+    "transport": "running",
+    "controls": [
+      "button save bg primary save-outline → saved · auto-stored transparent checkmark",
+      "hint composition saved · tap a track to re-trim",
+      "SavedSessions modal savedAt formatWhen layerCount masterDuration formatClock"
+    ],
+    "sideEffects": [
+      "FINALIZE if browsing provisional commit then phase finalized transport running editingLoop null START_CLOCK 0",
+      "saveCurrentToSessions SavedSession id sessionId savedAt layerCount masterDuration loops beatsPerLoop persisted looplayer_saved_sessions"
+    ],
+    "selectors": [
+      "getByText('saved · auto-stored')",
+      "getByText('FINALIZED')"
+    ]
+  },
+  "actual": {
+    "phase": "finalized",
+    "transport": "running",
+    "loops": 5,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('saved · auto-stored')",
+      "getByText('FINALIZED')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase finalized transport running loops 5 master 1308.0999999996275",
+      "loops 5",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to project saved can still re-edit in finalized"
+}

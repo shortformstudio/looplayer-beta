@@ -1,0 +1,42 @@
+# looplayer — opencode sessions (from opencode.db)
+
+- **** · Looplayer Production Audit & Bandaid Diagnosis
+  - dir: `~/Documents/DEVELOPMENT/CURRENT/looplayer` · {"id":"mimo-v2.6-flash","providerID":"opencode-go"} · 110k tok
+- **** · Looplayer codebase audit: implemented vs. bandaided
+  - dir: `~/Documents/DEVELOPMENT/CURRENT/looplayer` · {"id":"claude-haiku-5-5","providerID":"opencode-go","variant · 23k tok
+- **** · Local-first loop recording UX audit
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-flash-free","providerID":"opencode","vari · 367k tok
+- **** · Explore LoopLayer codebase (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 119k tok
+- **** · Expo build with QR code for mobile testing
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 594k tok
+- **** · Exploring Expo app codebase for dev planning
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 24k tok
+- **** · Explore mobile app codebase (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 116k tok
+- **** · Find intro/landing page code (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 27k tok
+- **** · Search audit issues in codebase (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 53k tok
+- **** · Start Expo server and open webapp
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 167k tok
+- **** · Explore Expo project structure (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 17k tok
+- **** · QA flow audit of recording (@general subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 38k tok
+- **** · Find recording components (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 70k tok
+- **** · Start Expo server and show QR code
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 95k tok
+- **** · Explore LoopLayer mobile codebase (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 80k tok
+- **** · Codebase PDF with workflow diagrams
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 201k tok
+- **** · Find llama.ui svelte app (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 6k tok
+- **** · Check expo-camera API types (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 29k tok
+- **** · Find assets and entry point (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 26k tok
+- **** · Explore LoopLayer codebase (@explore subagent)
+  - dir: `~/Documents/DEVELOPMENT/LoopLayer` · {"id":"deepseek-v4-pro","providerID":"deepseek","variant":"m · 75k tok

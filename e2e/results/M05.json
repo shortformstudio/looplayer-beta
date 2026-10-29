@@ -1,0 +1,54 @@
+{
+  "moment": "M05",
+  "code": "MASTER_CONFIRMATION",
+  "title": "Single layer loop — master tempo locked",
+  "timestamp": "2026-10-20T06:39:17.548Z",
+  "expected": {
+    "phase": "playing",
+    "transport": "running",
+    "controls": [
+      "controlRow MonitorCompact left RecordButton center transport-toggle right",
+      "layer count 1/5 savedDot primary BPM round(beats*60000/D)",
+      "LoopEnvelope inline on the take — drag the envelope to set the loop length",
+      "VideoStack VideoLayer loop 0 SEEK_LEAD 150 RESYNC 30 scheduleNext",
+      "next layer arrow-forward next layer bg primary"
+    ],
+    "sideEffects": [
+      "loops[0] id uuid videoUri duration startTrim endTrim bracketStartMs layerIndex0 volume1 opacity0.85",
+      "masterDuration D persisted, beatsPerLoop persisted, phase playing transport running epoch Date.now tick 100ms",
+      "isGlobalPlaying true loopsPlaying true"
+    ],
+    "selectors": [
+      "getByText('1/5')",
+      "getByText('BPM', {exact:true})",
+      "getByTestId('transport-toggle')",
+      "getByText('next layer')",
+      "getByText(/drag the envelope/)"
+    ]
+  },
+  "actual": {
+    "phase": "playing",
+    "transport": "running",
+    "loops": 1,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('1/5')",
+      "getByText('BPM', {exact:true})",
+      "getByTestId('transport-toggle')",
+      "getByText('next layer')",
+      "getByText(/drag the envelope/)"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase playing transport running loops 1 master 1308.0999999996275",
+      "loops 1",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to tap next layer or anywhere when playing → ARM"
+}

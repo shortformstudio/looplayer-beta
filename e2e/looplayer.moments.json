@@ -1,0 +1,340 @@
+{
+  "$schema": "./observation.schema.json",
+  "project": "looplayer",
+  "version": "1.0.0",
+  "baseURL": "http://localhost:8086",
+  "maxLoops": 5,
+  "moments": [
+    {
+      "moment": "M00",
+      "code": "ENTRANCE",
+      "title": "App boots on / (EntranceScreen)",
+      "phase": "idle",
+      "transport": "paused",
+      "expectedControls": [
+        "wordmark looplayer",
+        "glassCard 01 Record / 02 Layer / 03 Export",
+        "button new loop (Create a new loop)",
+        "button saved (Open saved sessions)",
+        "cog settings monitor Switch"
+      ],
+      "expectedSideEffects": [
+        "phase idle transport paused loops 0 masterDuration null beats 4",
+        "AsyncStorage looplayer_* empty",
+        "leaving.current false contentOpacity 1"
+      ],
+      "verifySelectors": [
+        "getByText('looplayer')",
+        "getByText('new loop')",
+        "getByLabel('Open saved sessions')"
+      ],
+      "proceedGate": "tap new loop \u2192 router.push /camera?ratio=9:16"
+    },
+    {
+      "moment": "M01",
+      "code": "NEW_LOOP_TO_CAMERA",
+      "title": "Navigate to Studio",
+      "phase": "idle",
+      "transport": "paused",
+      "expectedControls": [
+        "CameraStage navy #0A0D14 sideRails 64",
+        "CameraView ratio 16:9 onCameraReady",
+        "focus ring 88 radius 44",
+        "permission gate Grant Access if needed"
+      ],
+      "expectedSideEffects": [
+        "showCamera true via isRecording||isArmed||loops==0||isPlaying",
+        "cameraReady false\u2192true, applyAudioModeRef called"
+      ],
+      "verifySelectors": [
+        "getByTestId('record-button')",
+        "locator('[data-role=\"camera-preview\"]')"
+      ],
+      "proceedGate": "camera preview ready, record enabled when canRecord"
+    },
+    {
+      "moment": "M02",
+      "code": "CAMERA_PREVIEW_READY",
+      "title": "Idle studio \u2014 first take affordance",
+      "phase": "idle",
+      "transport": "paused",
+      "expectedControls": [
+        "left rail metro Metronome beats 4",
+        "center CameraFrame radius 18",
+        "right rail monitor headset VerticalFader 160",
+        "RecordButton idle outer 1 inner 48 accent disabled opacity 0.3 when !canRecord",
+        "hint tap record to begin your first loop"
+      ],
+      "expectedSideEffects": [
+        "canRecord loops<5 && !trimming && !browsing true",
+        "useStorageMonitor poll 10s",
+        "loopsPlaying false VideoStack hidden"
+      ],
+      "verifySelectors": [
+        "getByText('metro')",
+        "getByText('monitor')",
+        "getByTestId('record-button') toBeEnabled"
+      ],
+      "proceedGate": "tap record \u2192 handleStartRecording \u2192 beginRecording free take"
+    },
+    {
+      "moment": "M03",
+      "code": "FIRST_RECORDING",
+      "title": "Free take \u2014 no master yet",
+      "phase": "recording",
+      "transport": "paused",
+      "expectedControls": [
+        "RecordButton isRecording red rounded 8 ring pulse",
+        "top timer loopPositionLabel or formatDuration recordingDuration 500ms",
+        "hint recording mm:ss — tap stop to drop the loop",
+        "WebRecorder clone tracks 8Mbps level probe 100ms"
+      ],
+      "expectedSideEffects": [
+        "dispatch START_RECORDING phase recording recordingDuration 0 clear disarm",
+        "recordingStartTime nowMs interval 500ms",
+        "audioRecordMode latch true after queueAudioMode allowsRecording"
+      ],
+      "verifySelectors": [
+        "getByText(/tap stop to drop the loop/)",
+        "getByTestId('record-button')"
+      ],
+      "proceedGate": "record ~2s then stop → stopAndMeasure → RECORDING_COMPLETE auto-commit"
+    },
+    {
+      "moment": "M04",
+      "code": "TAKE_LANDS",
+      "title": "Take lands — immediate layered playback, no modal gate",
+      "phase": "playing",
+      "transport": "running",
+      "expectedControls": [
+        "RECORDING_COMPLETE auto-commits: loops 1 pendingLoop null",
+        "layer count 1/5 savedDot primary transport-toggle right",
+        "VideoStack VideoLayer kickoff fresh clock seek fade 200"
+      ],
+      "expectedSideEffects": [
+        "envelope spawns half to end, masterDuration D persisted SAVE_MASTER",
+        "START_CLOCK fromPositionMs 0 restart-together epoch",
+        "isGlobalPlaying true loopsPlaying true"
+      ],
+      "verifySelectors": [
+        "getByText('1/5')",
+        "getByTestId('transport-toggle')"
+      ],
+      "proceedGate": "take loops immediately — envelope opens on the take"
+    },
+    {
+      "moment": "M05",
+      "code": "MASTER_CONFIRMATION",
+      "title": "Single layer loop \u2014 master tempo locked",
+      "phase": "playing",
+      "transport": "running",
+      "expectedControls": [
+        "controlRow MonitorCompact left RecordButton center transport-toggle right",
+        "layer count 1/5 savedDot primary BPM round(beats*60000/D)",
+        "LoopEnvelope inline on the take — drag the envelope to set the loop length",
+        "VideoStack VideoLayer loop 0 SEEK_LEAD 150 RESYNC 30 scheduleNext",
+        "next layer arrow-forward next layer bg primary"
+      ],
+      "expectedSideEffects": [
+        "loops[0] id uuid videoUri duration startTrim endTrim bracketStartMs layerIndex0 volume1 opacity0.85",
+        "masterDuration D persisted, beatsPerLoop persisted, phase playing transport running epoch Date.now tick 100ms",
+        "isGlobalPlaying true loopsPlaying true"
+      ],
+      "verifySelectors": [
+        "getByText('1/5')",
+        "getByText('BPM', {exact:true})",
+        "getByTestId('transport-toggle')",
+        "getByText('next layer')",
+        "getByText(/drag the envelope/)"
+      ],
+      "proceedGate": "tap next layer or anywhere when playing \u2192 ARM"
+    },
+    {
+      "moment": "M06",
+      "code": "ARM_NEXT_LAYER",
+      "title": "Quantized arm \u2014 waiting for boundary",
+      "phase": "armed",
+      "transport": "running",
+      "expectedControls": [
+        "RecordButton isArmed yellow #a78bfa filled arrow-forward outer 1.5",
+        "ArmRing remainingFrac beats, yellow overlay rgba 0.06 border 2 margin 40 radius 8 z19",
+        "top armed \u00b7 WAITING hint armed \u2014 the rest of the loop is lit",
+        "Pressable z20 handleTapCapture \u2192 disarm when armed",
+        "disarm timer 10000 extendDisarmTimer"
+      ],
+      "expectedSideEffects": [
+        "dispatch ARM if browsing provisional commit loop, phase armed haptic warning",
+        "if !clockRunning START_CLOCK 0 else keep running",
+        "getNextLoopBoundary (currentCycle+1)*loopLen - elapsed",
+        "useArmedCountIn subscribes clock armRemainingFrac beatFlashKey"
+      ],
+      "verifySelectors": [
+        "getByText('armed \u00b7 WAITING')",
+        "getByTestId('record-button')"
+      ],
+      "proceedGate": "next master boundary \u2192 beginRecording auto-starts"
+    },
+    {
+      "moment": "M07",
+      "code": "SECOND_LAYER_RECORDING",
+      "title": "Overdub \u2014 playback continues underneath",
+      "phase": "recording",
+      "transport": "running",
+      "expectedControls": [
+        "RecordButton isRecording red rounded 8 gold downbeat flash beatFlashKey",
+        "top timer loopPositionLabel recordingMs/masterDuration/beats",
+        "hint recording mm:ss — tap stop to drop the loop"
+      ],
+      "expectedSideEffects": [
+        "START_RECORDING phase recording clear disarm",
+        "stopAndMeasure elapsed, STOP_RECORDING durationMs, RECORDING_COMPLETE auto-commit phase playing"
+      ],
+      "verifySelectors": [
+        "getByText(/tap stop to drop the loop/)",
+        "getByTestId('record-button')"
+      ],
+      "proceedGate": "stop \u2192 EnvelopeDock collapsed appears"
+    },
+    {
+      "moment": "M08",
+      "code": "ENVELOPE_ON_TAKE",
+      "title": "Envelope opens on the landed take — layer 2 in the loop",
+      "phase": "playing",
+      "transport": "running",
+      "expectedControls": [
+        "LoopEnvelope inline on the newest take, drag to place the phrase",
+        "hint your take is in the loop — drag the envelope to place it",
+        "StackedTimeline 2 rows rooted bottom layer1 0 layer2 above"
+      ],
+      "expectedSideEffects": [
+        "take auto-committed master-length window, pendingLoop null",
+        "restart-together epoch from 0, syncKey re-kickoffs both layers",
+        "envelopeLoopId newest take"
+      ],
+      "verifySelectors": [
+        "getByText(/your take is in the loop/)",
+        "getByText('2/5')"
+      ],
+      "proceedGate": "stack plays together — both layers from the loop head"
+    },
+    {
+      "moment": "M09",
+      "code": "SECOND_LAYER_CONFIRMATION",
+      "title": "Stack 2 \u2014 two phrases in sync",
+      "phase": "playing",
+      "transport": "running",
+      "expectedControls": [
+        "StackedTimeline 2 rows rooted bottom layer1 0 layer2 above",
+        "row mute layer testID mute? solo layer long-press delete-layer-2 bracket scrub",
+        "VideoStack 2 VideoLayer z1 z2 SEEK_LEAD 150 scheduleNext resync 30",
+        "opacity silenced 0.35 solo dim, volume muted 0 else loop.volume*global"
+      ],
+      "expectedSideEffects": [
+        "loops 2 bracketStartMs startTrim endTrim layerIndex 0/1 master unchanged",
+        "transport running START_CLOCK 0 restart-together SAVE_LOOPS SYNC_LOOP",
+        "pendingLoop null pendingBracket 0"
+      ],
+      "verifySelectors": [
+        "getByText('2/5')",
+        "getByTestId('delete-layer-2')"
+      ],
+      "proceedGate": "repeat M06-M09 for layers 3-5"
+    },
+    {
+      "moment": "M10",
+      "code": "LAYERS_3_5_REPEAT",
+      "title": "Fill to max \u2014 same quantized loop",
+      "phase": "playing",
+      "transport": "running",
+      "expectedControls": [
+        "next layer button next layer until loops==5 then save icon save-outline",
+        "hint 2 layers remaining \u2192 1 remaining \u2192 all layers recorded",
+        "StackedTimeline rows 5 layerIndex reassigned on delete",
+        "beat grid locked after master no-op"
+      ],
+      "expectedSideEffects": [
+        "canArm currentCount<5 blocks sixth rejected Max 5 layers reached toast",
+        "CONFIRM_BRACKET clamp start min(bracket,duration-D) volume 0-1"
+      ],
+      "verifySelectors": [
+        "getByTestId('next-layer-btn')"
+      ],
+      "proceedGate": "at 5 layers arm blocked finalize primary"
+    },
+    {
+      "moment": "M11",
+      "code": "FINALIZE_SAVE",
+      "title": "Persist project \u2014 auto-stored session",
+      "phase": "finalized",
+      "transport": "running",
+      "expectedControls": [
+        "button save bg primary save-outline \u2192 saved \u00b7 auto-stored transparent checkmark",
+        "hint composition saved \u00b7 tap a track to re-trim",
+        "SavedSessions modal savedAt formatWhen layerCount masterDuration formatClock"
+      ],
+      "expectedSideEffects": [
+        "FINALIZE if browsing provisional commit then phase finalized transport running editingLoop null START_CLOCK 0",
+        "saveCurrentToSessions SavedSession id sessionId savedAt layerCount masterDuration loops beatsPerLoop persisted looplayer_saved_sessions"
+      ],
+      "verifySelectors": [
+        "getByText('saved \u00b7 auto-stored')",
+        "getByText('finalized')"
+      ],
+      "proceedGate": "project saved can still re-edit in finalized"
+    },
+    {
+      "moment": "M12",
+      "code": "STACK_MANAGEMENT",
+      "title": "Edit, mute, solo, delete, re-anchor tempo",
+      "phase": "finalized",
+      "transport": "running",
+      "expectedControls": [
+        "tap row \u2192 startEditLoop re-edit layer N Slide bracket",
+        "re-edit VerticalFader volumeProp onVolumeChange updateLoopTrack confirm Save Changes browser-confirm",
+        "solo/mute/delete-layer-N volume fader, trash CLEAR_ALL Alert STOP_CLOCK CLEAR_MASTER phase idle",
+        "delete root re-anchor master nextMaster updated[0].endTrim-startTrim toast Tempo re-anchored"
+      ],
+      "expectedSideEffects": [
+        "EDIT_LOOP canEditLoop playing||finalized editingLoop set",
+        "CONFIRM_EDIT clamp start map SAVE_LOOPS, CANCEL_EDIT clear",
+        "REMOVE_LOOP revoke blob DELETE_SERVER_LOOP SAVE_LOOPS if 0 loops idle master null STOP_CLOCK",
+        "updateLoopTrack bypasses machine persistLoops 180ms"
+      ],
+      "verifySelectors": [
+        "getByLabel(/Layer 1 \u2014 swipe/)",
+        "getByLabel('Mute layer 1')",
+        "getByLabel('Mute layer 1')",
+        "getByTestId('delete-layer-2')"
+      ],
+      "proceedGate": "edits keep master sync, filterLiveLoops on load"
+    },
+    {
+      "moment": "M13",
+      "code": "EXPORT",
+      "title": "Materialize phrases \u2014 clips + composite + manifest",
+      "phase": "finalized",
+      "transport": "running",
+      "expectedControls": [
+        "ExportPanel export clips each layer loop phrase in order",
+        "composite card web only video \u00b7 all layers Export video with all layers compositeRunning Rendering\u2026",
+        "layer rows LAYER N window startMs\u2192endMs fileName tag FULL TAKE when untrimmed Save/Share",
+        "native hint banner information-circle native export copies full take trimming needs native module",
+        "footer Export Project Bundle looplayer_manifest.json Looplayer Project Manifest Export all layer clips",
+        "empty state no layers yet videocam-outline",
+        "close revokes blob URIs"
+      ],
+      "expectedSideEffects": [
+        "exportLoopClip web trimClipOnWeb hidden video captureStream 60fps seekTo startMs playAudibly poll until ended||current>=end-30||hardStop playMs+2500 MediaRecorder 8Mbps blob URL ExportedClip untrimmed false",
+        "copyClipOnNative FileSystem Directory Looplayer Exports source.copy dest untrimmed true file://",
+        "exportCompositeOnWeb AudioContext dest canvas COVER-fit opacity 0.28+ i/max*0.48 draw per frame seek >120ms wrapped after 30 frames recorder.stop blob Looplayer Composition.webm",
+        "exportProjectBundle manifest app Looplayer version 1.0.0 masterDuration beats bpm layers[] \u2192 web Blob json blob: native File looplayer_manifest.json"
+      ],
+      "verifySelectors": [
+        "getByText('export clips')",
+        "getByText('video \u00b7 all layers')",
+        "getByText('LAYER 1', {exact:true})"
+      ],
+      "proceedGate": "journey complete \u2014 finalized mutable exportable 5-layer composition persisted"
+    }
+  ]
+}

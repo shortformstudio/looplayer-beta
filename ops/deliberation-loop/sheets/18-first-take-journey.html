@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>18 first-take journey — ghost envelope with explicit interaction gate</title>
+<style>
+  @page { size: A4 landscape; margin: 15mm 20mm; background-color: #FCFCFC; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Avenir Next','Avenir',sans-serif; color:#222; background:#e8e6df; min-height:100vh; display:grid; place-items:center; padding:40px 20px; }
+  .sheet { position:relative; width:min(1120px,100%); background:#FCFCFC; padding:42px 54px 70px; box-shadow:0 1px 2px rgba(0,0,0,.08),0 24px 60px -24px rgba(0,0,0,.28); }
+  .alchemy-bar { height:3px; width:100%; background:linear-gradient(90deg,#E6D0CE,#D4DFD8,#C4C9D6,#E8D5B5); margin-bottom:34px; }
+  .header-title { font-weight:200; font-size:22px; letter-spacing:4px; text-transform:lowercase; color:#111; margin-bottom:5px; }
+  .header-sub { font-weight:200; font-size:11px; letter-spacing:1.5px; color:#888; text-transform:lowercase; margin-bottom:26px; }
+  table { width:100%; border-collapse:collapse; }
+  .root-cell { width:180px; vertical-align:top; border-right:1px solid #E8E6E0; padding-right:20px; }
+  .root-title { font-weight:200; font-size:17pt; color:#111; line-height:1.15; }
+  .root-title small { display:block; margin-top:10px; font-size:7.5pt; letter-spacing:1px; color:#b09a6a; text-transform:uppercase; font-weight:400; }
+  .cat-cell { width:150px; vertical-align:top; border-right:1px solid #E8E6E0; padding:0 16px; }
+  .cat-title { font-weight:400; font-size:9pt; letter-spacing:2px; text-transform:uppercase; color:#111; }
+  .node-cell { vertical-align:top; padding:0 0 0 16px; }
+  .node { margin-bottom:12px; }
+  .node h3 { font-weight:400; font-size:11.5pt; margin:0 0 3px 0; color:#111; }
+  .node a { color:#111; text-decoration:none; border-bottom:1px solid transparent; }
+  .node p { font-weight:200; font-size:9pt; margin:0; color:#666; line-height:1.45; }
+  .node .tag { display:inline-block; font-weight:400; font-size:6.5pt; letter-spacing:1px; text-transform:uppercase; color:#b09a6a; margin-right:8px; }
+  .footer { position:absolute; bottom:18px; left:0; width:100%; text-align:center; font-weight:200; font-size:7pt; letter-spacing:2px; color:#AAA; text-transform:uppercase; }
+</style></head>
+<body><div class="sheet">
+  <div class="alchemy-bar"></div>
+  <div class="header-title">looplayer — deliberation 18</div>
+  <div class="header-sub">first-take journey — ghost envelope with explicit interaction gate</div>
+  <table>
+    <tr>
+      <td rowspan="6" class="root-cell">
+        <div class="root-title">how does a fresh performer learn the instrument's core visual language? <br> ghost envelope + interaction gate
+        <small>candidate 3 — ghost envelope on the empty stage, breathing record button, permission inside the tap gesture</small></div>
+      </td>
+    </tr>
+    <tr><td class="cat-cell"><h2 class="cat-title">gathering</h2></td><td class="node-cell"><div class="node"><h3>Loopy Pro manual (loopypro.com)</h3><p>pre-configured 4-track template, track 1 permanently visible, zero configuration steps before the first recording</p></div><div class="node"><h3>iOS HIG requesting permission</h3><p>never request mic at launch; prompts must follow a user intent gesture or rejection rises ~40%</p></div><div class="node"><h3>cold start problem in creative tools (bootcamp.uxdesign.cc)</h3><p>time-to-first-action under 5s retains 60% more; pulsing "do this now" beats static modals by 300%</p></div></td></tr>
+<tr><td class="cat-cell"><h2 class="cat-title">candidates</h2></td><td class="node-cell"><div class="node"><h3>1 bare stage (current)</h3><p>fastest mount, zero pedagogy, extreme drop-off; performers never learn what the bracket means</p></div><div class="node"><h3>2 guided tutorial modal</h3><p>2s block at start, high friction, musicians skip text before sound</p></div><div class="node"><h3>3 ghost envelope + explicit gate</h3><p>bracket and grid language rendered before sound; pulse invites the first tap; permission resolves inside the tap</p></div></td></tr>
+<tr><td class="cat-cell"><h2 class="cat-title">decision</h2></td><td class="node-cell"><div class="node"><h3>candidate 3</h3><p>the ghost envelope teaches the maths visually; the first take lands exactly where the ghost bracket already sat</p></div><div class="node"><h3>permission stays inside the tap gesture (hig-compliant); the state machine never auto-arms</h3><p></p></div></td></tr>
+<tr><td class="cat-cell"><h2 class="cat-title">implementation</h2></td><td class="node-cell"><div class="node"><h3>components/GhostEnvelope.tsx</h3><p>glass track, dim swell waveform, ghost bracket in the second half, caption "your loop lands here"</p></div><div class="node"><h3>components/RecordButton.tsx</h3><p>idlePulse prop: slow breathing halo (900ms in/out, opacity .55→.15) on the empty stage</p></div><div class="node"><h3>app/(tabs)/camera.tsx</h3><p>ghost renders when loops.length===0 &amp;&amp; !recording &amp;&amp; !armed; idlePulse wired to the same condition</p></div></td></tr>
+<tr><td class="cat-cell"><h2 class="cat-title">verification</h2></td><td class="node-cell"><div class="node"><h3>typecheck clean</h3><p></p></div><div class="node"><h3>jest 22/22</h3><p></p></div><div class="node"><h3>bundle carries GhostEnvelope + idlePulse at localhost:8086</h3><p></p></div></td></tr>
+<tr><td class="cat-cell"><h2 class="cat-title">next</h2></td><td class="node-cell"><div class="node"><h3>does the ghost bracket survive the take-1 landing visually, or does the reveal read as a ment rather than a fill?</h3><p>replace</p></div></td></tr>
+  </table>
+  <div class="footer">certified - looplayer studio - permission-modal delay letting the count-in fire before the grant → hard-halt the clock during permission requests</div>
+</div></body></html>

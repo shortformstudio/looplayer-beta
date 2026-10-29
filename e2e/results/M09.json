@@ -1,0 +1,47 @@
+{
+  "moment": "M09",
+  "code": "SECOND_LAYER_CONFIRMATION",
+  "title": "Stack 2 — two phrases in sync",
+  "timestamp": "2026-10-20T06:39:22.013Z",
+  "expected": {
+    "phase": "playing",
+    "transport": "running",
+    "controls": [
+      "StackedTimeline 2 rows rooted bottom layer1 0 layer2 above",
+      "row mute layer testID mute? solo layer long-press delete-layer-2 bracket scrub",
+      "VideoStack 2 VideoLayer z1 z2 SEEK_LEAD 150 scheduleNext resync 30",
+      "opacity silenced 0.35 solo dim, volume muted 0 else loop.volume*global"
+    ],
+    "sideEffects": [
+      "loops 2 bracketStartMs startTrim endTrim layerIndex 0/1 master unchanged",
+      "transport running START_CLOCK 0 restart-together SAVE_LOOPS SYNC_LOOP",
+      "pendingLoop null pendingBracket 0"
+    ],
+    "selectors": [
+      "getByText('2/5')",
+      "getByTestId('delete-layer-2')"
+    ]
+  },
+  "actual": {
+    "phase": "playing",
+    "transport": "running",
+    "loops": 2,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('2/5')",
+      "getByTestId('delete-layer-2')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase playing transport running loops 2 master 1308.0999999996275",
+      "loops 2",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to repeat M06-M09 for layers 3-5"
+}

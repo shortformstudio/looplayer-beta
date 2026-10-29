@@ -1,0 +1,9 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["LooplayerEngineModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.looplayerengine.LooplayerEngineModule"]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "moment": "M07",
+  "code": "SECOND_LAYER_RECORDING",
+  "title": "Overdub — playback continues underneath",
+  "timestamp": "2026-10-20T06:39:18.261Z",
+  "expected": {
+    "phase": "recording",
+    "transport": "running",
+    "controls": [
+      "RecordButton isRecording red rounded 8 gold downbeat flash beatFlashKey",
+      "top timer loopPositionLabel recordingMs/masterDuration/beats",
+      "hint recording mm:ss — tap stop to drop the loop"
+    ],
+    "sideEffects": [
+      "START_RECORDING phase recording clear disarm",
+      "stopAndMeasure elapsed, STOP_RECORDING durationMs, RECORDING_COMPLETE auto-commit phase playing"
+    ],
+    "selectors": [
+      "getByText(/tap stop to drop the loop/)",
+      "getByTestId('record-button')"
+    ]
+  },
+  "actual": {
+    "phase": "recording",
+    "transport": "running",
+    "loops": 1,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText(/tap stop to drop the loop/)",
+      "getByTestId('record-button')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase recording transport running loops 1 master 1308.0999999996275",
+      "loops 1",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": [],
+    "audio": {
+      "hasAudioTrack": true,
+      "blobSize": 184993,
+      "blobBytes": 184993,
+      "decodedSeconds": 2.4599773242630385,
+      "peakRms": 0.09471041947060421,
+      "waveformPoints": 80,
+      "isSilence": false
+    }
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to stop → EnvelopeDock collapsed appears"
+}

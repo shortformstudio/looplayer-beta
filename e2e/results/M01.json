@@ -1,0 +1,45 @@
+{
+  "moment": "M01",
+  "code": "NEW_LOOP_TO_CAMERA",
+  "title": "Navigate to Studio",
+  "timestamp": "2026-10-20T06:39:12.490Z",
+  "expected": {
+    "phase": "idle",
+    "transport": "paused",
+    "controls": [
+      "CameraStage navy #0A0D14 sideRails 64",
+      "CameraView ratio 16:9 onCameraReady",
+      "focus ring 88 radius 44",
+      "permission gate Grant Access if needed"
+    ],
+    "sideEffects": [
+      "showCamera true via isRecording||isArmed||loops==0||isPlaying",
+      "cameraReady false→true, applyAudioModeRef called"
+    ],
+    "selectors": [
+      "getByTestId('record-button')",
+      "locator('[data-role=\"camera-preview\"]')"
+    ]
+  },
+  "actual": {
+    "phase": "idle",
+    "transport": "paused",
+    "loops": 0,
+    "masterDuration": null,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByTestId('record-button')",
+      "locator('[data-role=\"camera-preview\"]')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase idle transport paused loops 0 master null",
+      "loops 0",
+      "beats 4"
+    ],
+    "errors": []
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to camera preview ready, record enabled when canRecord"
+}

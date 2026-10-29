@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "Looplayer",
+    "slug": "looplayer",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "looplayer",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Looplayer needs camera access to record your video loops.",
+        "NSMicrophoneUsageDescription": "Looplayer needs microphone access to record audio for your loops."
+      },
+      "bundleIdentifier": "com.healthspin.looplayer"
+    },
+    "android": {
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/images/icon.png"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {}
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Looplayer needs camera access to record your video loops.",
+          "microphonePermission": "Looplayer needs microphone access to record audio for your loops.",
+          "recordAudioAndroid": true
+        }
+      ],
+      "expo-video",
+      "expo-audio",
+      "expo-font",
+      "expo-asset",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#060d06"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "moment": "M04",
+  "code": "TAKE_LANDS",
+  "title": "Take lands — immediate layered playback, no modal gate",
+  "timestamp": "2026-10-20T06:39:17.144Z",
+  "expected": {
+    "phase": "playing",
+    "transport": "running",
+    "controls": [
+      "RECORDING_COMPLETE auto-commits: loops 1 pendingLoop null",
+      "layer count 1/5 savedDot primary transport-toggle right",
+      "VideoStack VideoLayer kickoff fresh clock seek fade 200"
+    ],
+    "sideEffects": [
+      "envelope spawns half to end, masterDuration D persisted SAVE_MASTER",
+      "START_CLOCK fromPositionMs 0 restart-together epoch",
+      "isGlobalPlaying true loopsPlaying true"
+    ],
+    "selectors": [
+      "getByText('1/5')",
+      "getByTestId('transport-toggle')"
+    ]
+  },
+  "actual": {
+    "phase": "playing",
+    "transport": "running",
+    "loops": 1,
+    "masterDuration": 1308.0999999996275,
+    "beatsPerLoop": 4,
+    "controlsVisible": [
+      "getByText('1/5')",
+      "getByTestId('transport-toggle')"
+    ],
+    "controlsMissing": [],
+    "sideEffectsObserved": [
+      "phase playing transport running loops 1 master 1308.0999999996275",
+      "loops 1",
+      "masterDuration 1308.0999999996275",
+      "beats 4"
+    ],
+    "errors": [],
+    "audio": {
+      "hasAudioTrack": true,
+      "blobSize": 184993,
+      "blobBytes": 184993,
+      "decodedSeconds": 2.4599773242630385,
+      "peakRms": 0.09471041947060421,
+      "waveformPoints": 80,
+      "isSilence": false
+    }
+  },
+  "match": true,
+  "proceed": true,
+  "notes": "mechanic holds — proceed to take loops immediately — envelope opens on the take"
+}

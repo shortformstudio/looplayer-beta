@@ -1,0 +1,48 @@
+appId: com.looplayer
+---
+# ==============================================================================
+# Looplayer Device Lane Smoke: M00 → M05 (Maestro)
+# Targets the WS1 dev client build on real device or simulator.
+# Expands to overdub (M06-M10) and export (M11-M13) after WS3 gates.
+# ==============================================================================
+
+# --- M00: App boots on / (EntranceScreen) ---
+- launchApp:
+    clearState: true
+- assertVisible: "LOOPLAYER"
+- assertVisible: "01 Record / 02 Layer / 03 Export"
+- assertVisible: "new loop"
+
+# --- M01: Navigate to Camera Studio ---
+- tapOn: "new loop"
+- runFlow:
+    when:
+      visible: "Grant Access"
+    commands:
+      - tapOn: "Grant Access"
+- assertVisible:
+    id: "record-button"
+
+# --- M02: Idle Studio — First Take Affordance ---
+- assertVisible: "metro"
+- assertVisible: "monitor"
+- assertVisible:
+    id: "record-button"
+
+# --- M03: Free Take Recording (Audio Pipeline Open) ---
+- tapOn:
+    id: "record-button"
+- sleep: 2500
+- assertVisible: ".*tap stop to drop the loop.*"
+
+# --- M04: Take Lands — Immediate Layered Playback ---
+- tapOn:
+    id: "record-button"
+- assertVisible: "1/5"
+- assertVisible:
+    id: "transport-toggle"
+
+# --- M05: Master Confirmation — Tempo Locked + LoopEnvelope Open ---
+- assertVisible: "BPM"
+- assertVisible: "next layer"
+- assertVisible: ".*drag the envelope.*"

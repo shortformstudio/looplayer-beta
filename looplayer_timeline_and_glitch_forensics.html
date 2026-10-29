@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LoopLayer — 30-Day Development Chronicle & First-Loop Timing Glitch Forensics</title>
+  <style>
+    :root {
+      --bg: #090b0e;
+      --card-bg: #12161f;
+      --card-border: #1e2638;
+      --accent-cyan: #38bdf8;
+      --accent-amber: #fbbf24;
+      --accent-emerald: #34d399;
+      --accent-rose: #f43f5e;
+      --accent-purple: #c084fc;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --mono-font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      font-family: var(--sans-font);
+      line-height: 1.6;
+      padding: 40px 24px 80px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    header {
+      border-bottom: 1px solid var(--card-border);
+      padding-bottom: 24px;
+      margin-bottom: 36px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+    .lead {
+      color: var(--text-muted);
+      font-size: 16px;
+    }
+    h2 {
+      font-size: 22px;
+      font-weight: 600;
+      margin: 40px 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    h2::before {
+      content: "";
+      width: 4px;
+      height: 20px;
+      background: var(--accent-cyan);
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .timeline-container {
+      position: relative;
+      margin: 24px 0 48px;
+      padding-left: 28px;
+      border-left: 2px solid var(--card-border);
+    }
+    .timeline-node {
+      position: relative;
+      margin-bottom: 28px;
+    }
+    .timeline-node::before {
+      content: "";
+      position: absolute;
+      left: -35px;
+      top: 6px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: 2px solid var(--bg);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+    }
+    .timeline-node.amber::before {
+      background: var(--accent-amber);
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+    }
+    .timeline-node.rose::before {
+      background: var(--accent-rose);
+      box-shadow: 0 0 10px rgba(244, 63, 94, 0.5);
+    }
+    .timeline-node.emerald::before {
+      background: var(--accent-emerald);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.5);
+    }
+    .node-header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+    .node-date {
+      font-family: var(--mono-font);
+      font-size: 13px;
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+    .node-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .node-body {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+    .node-body p { margin-bottom: 8px; }
+    .node-body ul { padding-left: 20px; }
+    .node-body li { margin-bottom: 4px; }
+    .highlight-card {
+      background: #0f172a;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 12px;
+      padding: 24px;
+      margin: 24px 0;
+    }
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+      margin: 20px 0;
+    }
+    .subcard {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .subcard h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tag {
+      font-family: var(--mono-font);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #1e293b;
+      color: #94a3b8;
+    }
+    code {
+      font-family: var(--mono-font);
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 5px;
+      border-radius: 4px;
+      color: #e2e8f0;
+      font-size: 13px;
+    }
+    pre {
+      font-family: var(--mono-font);
+      background: #0b0f17;
+      border: 1px solid var(--card-border);
+      padding: 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 13px;
+      margin: 12px 0;
+      color: #cbd5e1;
+    }
+    .glitch-step {
+      display: flex;
+      gap: 16px;
+      padding: 14px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .glitch-step:last-child { border-bottom: none; }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      background: rgba(244, 63, 94, 0.2);
+      border: 1px solid var(--accent-rose);
+      color: var(--accent-rose);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+    .step-content h4 {
+      font-size: 15px;
+      color: #f8fafc;
+      margin-bottom: 4px;
+    }
+    .solution-box {
+      border-left: 4px solid var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.08);
+      padding: 16px 20px;
+      border-radius: 0 8px 8px 0;
+      margin: 20px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="badge">LoopLayer Engineering Dossier</div>
+    <h1>30-Day Development Timeline & First-Loop Glitch Forensics</h1>
+    <p class="lead">A comprehensive forensic mapping of OpenCode and Antigravity engineering cycles (October 2026), root-cause analysis of the first-loop recording glitch, and the definitive implementation spec for zero-latency envelope retiming.</p>
+  </header>
+
+  <h2>Part 1: 30-Day Development Chronicle (Oct 2026)</h2>
+  <div class="timeline-container">
+
+    <div class="timeline-node emerald">
+      <div class="node-header">
+        <span class="node-date">OCT 04 - OCT 05</span>
+        <span class="node-title">Branch 2.0 Genesis: The Seamless Loop Envelope Restructure</span>
+      </div>
+      <div class="node-body">
+        <p><strong>Sessions:</strong> <code>looplayer-headed-journey</code> &rarr; <code>looplayer2-envelope</code> (commit <code>f7ebb1e</code>)</p>
+        <ul>
+          <li><strong>Directive:</strong> Eliminate modal popups after recording. Instant playback upon stopping record with a full-recording waveform and draggable start/end envelope handles.</li>
+          <li><strong>Implementation:</strong> Built <code>components/LoopEnvelope.tsx</code>. Created <code>RESIZE_BRACKET</code> intent in <code>lib/loopMachine.ts</code> allowing live re-anchoring of the master duration.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="timeline-node rose">
+      <div class="node-header">
+        <span class="node-date">OCT 05 - OCT 06</span>
+        <span class="node-title">Playhead Pinpoint Bug & The Clock-Drift War</span>
+      </div>
+      <div class="node-body">
+        <p><strong>Sessions:</strong> <code>looplayer-envelope-pinpoint-fix</code> &rarr; <code>looplayer-clock-truth-ship</code></p>
+        <ul>
+          <li><strong>Discovered:</strong> Stopwatch elapsed time (<code>durationMs</code>) was longer than actual recorded media duration in the video/audio container. Envelope hung past the audio tail, causing periodic silence clicks.</li>
+          <li><strong>Fix:</strong> Implemented <code>measureMediaDuration</code> probing the underlying Blob / AVAsset. Restructured <code>LoopClockProvider.tsx</code> to pin playback to <code>clockPausedOffset</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="timeline-node amber">
+      <div class="node-header">
+        <span class="node-date">OCT 06 - OCT 09</span>
+        <span class="node-title">Native Engine & Device Glitch Deliberations (16-18)</span>
+      </div>
+      <div class="node-body">
+        <p><strong>Sessions:</strong> <code>looplayer-native-engine-journey</code> &rarr; <code>looplayer-device-glitch</code></p>
+        <ul>
+          <li><strong>Problem:</strong> JavaScript <code>setInterval</code> suffered 15-40ms scheduling jitter on mobile under thermal load, causing layered tracks to drift out of phase after 3 to 4 loop iterations.</li>
+          <li><strong>Architecture:</strong> Conceived the native audio hardware clock link (<code>mach_absolute_time</code> on iOS / <code>System.nanoTime</code> on Android).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="timeline-node emerald">
+      <div class="node-header">
+        <span class="node-date">OCT 18 - OCT 20</span>
+        <span class="node-title">Production Claim Audit & Native Audio Clock Linked</span>
+      </div>
+      <div class="node-body">
+        <p><strong>Sessions:</strong> <code>looplayer-forensic-audit</code> &rarr; <code>looplayer-audit-resume-native-clock</code> (commits <code>b21d12b</code>, <code>508e878</code>)</p>
+        <ul>
+          <li><strong>Breakthrough:</strong> Fixed broken podspec in <code>modules/looplayer-engine/ios/LooplayerEngine.podspec</code> which had linked 0 Swift files. Generated native prebuild and wired <code>LooplayerEngineModule.swift</code>.</li>
+          <li><strong>Result:</strong> Created <code>lib/nativeClock.ts</code> with a zero-drift anchor: <code>performance.now() - audioNowMs()</code>. Jest 33/33 tests passing.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="timeline-node cyan">
+      <div class="node-header">
+        <span class="node-date">OCT 22 - OCT 24</span>
+        <span class="node-title">Single Morphing Glass Orb Transport & Cloudflare Teardown</span>
+      </div>
+      <div class="node-body">
+        <p><strong>Sessions:</strong> <code>looplayer-crash-fix</code> &rarr; <code>looplayer-transport</code> &rarr; <code>looplayer-pulled</code></p>
+        <ul>
+          <li><strong>Redesign:</strong> Retired old separate Record/Play buttons; implemented <code>components/Transport.tsx</code> as a single morphing glass orb with breathing invite halo, ArmRing count-in, and gold downbeat flash.</li>
+          <li><strong>Deployment state:</strong> Deliberately pulled from Cloudflare Pages (<code>looplayer-daw.pages.dev</code> torn down to HTTP 530) to focus entirely on local stability and canvas integration.</li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+
+  <h2>Part 2: Why the First-Loop Recording Glitches Out</h2>
+  <div class="highlight-card">
+    <p style="margin-bottom: 16px;">When the user taps stop on the first loop recording, the application suffers from a triple race condition across three distinct sub-systems: <strong>Async Media Finalization</strong>, <strong>Audio Category Transition Lag</strong>, and <strong>Master Clock State Desynchronization</strong>.</p>
+
+    <div class="glitch-step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <h4>The Async Stop Latency Trap</h4>
+        <p>When the user taps Stop, <code>cameraRef.current.stopRecording()</code> (or <code>MediaRecorder.stop()</code>) is invoked asynchronously. It takes between 120ms to 450ms for the OS camera subsystem to flush its h.264/AAC buffer, write file headers, and resolve the promise with the URI. During this time, the JS timer keeps ticking, or halts prematurely, creating an invalid timing baseline.</p>
+      </div>
+    </div>
+
+    <div class="glitch-step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <h4>Playback Blocked by Pending Loop State</h4>
+        <p>Instead of immediately switching the audio player to looped playback mode, the state machine enters <code>pendingLoop</code> / modal confirmation. The video element or AVPlayer is instantiated fresh from the newly written file URI. Because it is an unbuffered local file, first frame decode takes an extra 200ms, resulting in a noticeable glitch/stutter.</p>
+      </div>
+    </div>
+
+    <div class="glitch-step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <h4>Wall-Clock vs Hardware Sample Misalignment</h4>
+        <p>The first loop establishes <code>masterDuration</code> (the song's tempo grid). Because <code>masterDuration</code> was assigned from wall-clock <code>elapsed</code> rather than the true duration of the recorded audio samples, the timeline playhead runs faster or slower than the audio track. On loop restart (sample 0), the playhead jumps, clipping the start of the audio.</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>Part 3: The Target Architecture (Immediate First Loop + Envelope Lock)</h2>
+  <div class="solution-box">
+    <h3 style="color: var(--accent-emerald); margin-bottom: 8px;">Target Interaction Contract</h3>
+    <ol style="padding-left: 20px; line-height: 1.8;">
+      <li><strong>Instant Playback on Stop:</strong> The exact millisecond the user presses Stop, the live video recorder stops and the recorded media immediately loops seamlessly without any intermediate approval dialog.</li>
+      <li><strong>Timeline Length Envelope:</strong> The full recorded waveform displays immediately on the timeline with an active interactive Envelope bounding box.</li>
+      <li><strong>Pinch & Move Retiming:</strong>
+        <ul>
+          <li><strong>Pinch / Handle Drag:</strong> Compresses or expands the loop duration (adjusting loop endpoints).</li>
+          <li><strong>Body Drag:</strong> Slides the loop window left or right to change start and stop points while keeping length constant.</li>
+        </ul>
+      </li>
+      <li><strong>Master Loop Length Lock:</strong> As the user adjusts the envelope on Loop 1, the song's master loop length continuously updates. Once satisfied, this locks the master tempo/length for all subsequent overdub tracks.</li>
+    </ol>
+  </div>
+
+  <h2>Part 4: Architectural Blueprint & Code Implementation</h2>
+  <div class="card-grid">
+    <div class="subcard">
+      <h3>1. Audio Engine Zero-Flushing <span class="tag">LooplayerEngineModule.swift</span></h3>
+      <p>Use <code>AVCaptureAudioDataOutput</code> and <code>AVAudioEngine</code> to capture pre-allocated ring buffers. On stop, immediately finalize the buffer in RAM so the playback player can read from cache instantly rather than waiting for disk file container finalization.</p>
+    </div>
+    <div class="subcard">
+      <h3>2. Media Truth Duration <span class="tag">lib/loopMachine.ts</span></h3>
+      <p>Bind <code>masterDuration</code> strictly to <code>asset.audioDurationMs</code> rather than <code>performance.now()</code>. Clip all timeline offsets to <code>[0, fullRecordingDuration]</code> with sub-millisecond precision.</p>
+    </div>
+    <div class="subcard">
+      <h3>3. Interactive Envelope Component <span class="tag">components/LoopEnvelope.tsx</span></h3>
+      <p>Integrate <code>react-native-gesture-handler</code> Pinch and Pan gestures directly into the timeline track. Render real-time start, end, and duration chips with immediate haptic ticks on snap points.</p>
+    </div>
+  </div>
+
+  <pre><code>// Definitive State Machine Transition in lib/loopMachine.ts:
+case "RECORDING_STOPPED_IMMEDIATE": {
+  const fullDuration = action.measuredMediaDuration;
+  const initialEnvelopeStart = 0;
+  const initialEnvelopeEnd = fullDuration;
+  
+  return {
+    ...state,
+    phase: "playing",
+    masterDuration: fullDuration,
+    isMasterLocked: false, // Remains unlocked while tweaking Loop 1 envelope
+    activeLoopIndex: 0,
+    envelope: {
+      startMs: initialEnvelopeStart,
+      endMs: initialEnvelopeEnd,
+      fullDurationMs: fullDuration
+    }
+  };
+}</code></pre>
+
+</body>
+</html>

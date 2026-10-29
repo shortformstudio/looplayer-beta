@@ -1,0 +1,7 @@
+{
+  "name": "looplayer-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Looplayer native 5-track render engine — custom Expo module",
+  "main": "index.ts"
+}
