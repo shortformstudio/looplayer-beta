@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>looplayer — audio-first branch</title>
+<style>
+  @page { size: A4 landscape; margin: 15mm 20mm; background-color: #FCFCFC; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Avenir Next', 'Avenir', sans-serif;
+    color: #222;
+    background: #e8e6df;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 40px 20px;
+  }
+  .sheet {
+    position: relative;
+    width: min(1120px, 100%);
+    background: #FCFCFC;
+    padding: 42px 54px 70px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 24px 60px -24px rgba(0,0,0,.28);
+  }
+  .alchemy-bar {
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(90deg, #E6D0CE, #D4DFD8, #C4C9D6, #E8D5B5);
+    margin-bottom: 34px;
+  }
+  .header-title {
+    font-weight: 200;
+    font-size: 22px;
+    letter-spacing: 4px;
+    text-transform: lowercase;
+    color: #111;
+    margin-bottom: 5px;
+  }
+  .header-sub {
+    font-weight: 400;
+    font-size: 8pt;
+    letter-spacing: 2px;
+    color: #777;
+    text-transform: lowercase;
+    margin-bottom: 26px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  .root-cell {
+    width: 19%;
+    text-align: right;
+    padding-right: 30px;
+    border-right: 1px solid #E0E0E0;
+    vertical-align: middle;
+  }
+  .root-title {
+    font-weight: 200;
+    font-size: 26pt;
+    line-height: 1.1;
+    letter-spacing: 1px;
+  }
+  .root-title small {
+    display: block;
+    font-weight: 400;
+    font-size: 8pt;
+    letter-spacing: 2px;
+    color: #999;
+    text-transform: lowercase;
+    margin-top: 10px;
+  }
+  .cat-cell {
+    width: 21%;
+    padding: 24px 22px;
+    border-right: 1px solid #F0F0F0;
+    border-bottom: 1px solid #F0F0F0;
+    vertical-align: top;
+  }
+  .cat-title {
+    font-weight: 400;
+    font-size: 10pt;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #555;
+    margin: 0;
+  }
+  .node-cell {
+    width: 60%;
+    padding: 24px 26px;
+    border-bottom: 1px solid #F0F0F0;
+    vertical-align: top;
+  }
+  .node {
+    border-left: 2px solid #EAEAEA;
+    padding-left: 15px;
+    margin-bottom: 18px;
+    transition: border-color .3s;
+  }
+  .node:hover { border-left-color: #c9a45c; }
+  .node:last-child { margin-bottom: 0; }
+  .node h3 {
+    font-weight: 400;
+    font-size: 11.5pt;
+    margin: 0 0 4px 0;
+    color: #111;
+  }
+  .node a {
+    color: #111;
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-bottom-color .3s;
+  }
+  .node a:hover { border-bottom-color: #c9a45c; }
+  .node p {
+    font-weight: 200;
+    font-size: 9pt;
+    margin: 0;
+    color: #666;
+    line-height: 1.45;
+  }
+  .node .tag {
+    display: inline-block;
+    font-weight: 400;
+    font-size: 6.5pt;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #b09a6a;
+    margin-right: 8px;
+  }
+  .footer {
+    position: absolute;
+    bottom: 18px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-weight: 200;
+    font-size: 7pt;
+    letter-spacing: 2px;
+    color: #AAA;
+    text-transform: uppercase;
+  }
+  @media (max-width: 760px) {
+    .sheet { padding: 30px 22px 64px; }
+    .root-cell { display: block; width: 100%; text-align: left; border-right: none; padding: 0 0 16px 0; }
+    .cat-cell, .node-cell { display: block; width: 100%; border-right: none; padding: 14px 0; }
+    .root-title { font-size: 18pt; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="alchemy-bar"></div>
+  <div class="header-title">looplayer · audio-first branch</div>
+  <div class="header-sub">the performance leaves the video container · a pure-audio layer at 48 kHz · the phone as a loop pedal</div>
+
+  <table>
+    <tr>
+      <td rowspan="5" class="root-cell">
+        <div class="root-title">audio<br>only<small>branch · 2026 · no artifact to steer around</small></div>
+      </td>
+      <td class="cat-cell"><h2 class="cat-title">What<br>Shipped</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">git</span>baseline · d388360</h3><p>the consolidated video version committed as the iterate-on baseline. the tree rode uncommitted; origin held an older sdk 57 main. now versioned, with the audio-only branch cut from it.</p></div>
+        <div class="node"><h3><span class="tag">web</span>audio-only capture</h3><p>the mic is taken directly at 48 kHz with every speech-dsp stage off. the camera leaves the signal path entirely, so a layer is pure audio — no hevc artifact to post-edit around.</p></div>
+        <div class="node"><h3><span class="tag">design</span>capture profile</h3><p>one testable contract for “highest fidelity”: 48 kHz stereo, echo-cancellation / noise-suppression / auto-gain all disabled on web, expo-audio literals matched on native (mpeg4aac, quality max, android “unprocessed”).</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Why<br>It Holds</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">engine</span>already audio-first</h3><p>the web mix engine decodes audio out of each take and locks every layer to the single AudioContext clock — video was already a muted picture head. removing the camera from capture needs no engine change.</p></div>
+        <div class="node"><h3><span class="tag">guard</span>verification that tells the truth</h3><p>tsc clean · jest 51/51 (+15 new, incl. the load-bearing ios “aac ” format assert) · web e2e 9 passed. the 2 failing specs are pre-existing — proven by running a clean main checkout against its own metro: both fail identically where the camera flow never lands a take under fake media.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Signal<br>Chain</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">gear</span>guitar → interface → phone → amp</h3><p>a hi-z 1/4" instrument input on one side, a 1/4" amp out on the other, class-compliant usb to the phone. looplayer does the record / loop / overdub in software.</p></div>
+        <div class="node"><h3><span class="tag">pick</span>ik multimedia irig hd x — $119.99</h3><p>best overall: 1 mω hi-z, amp out with a direct↔processed switch (dry guitar reaches the amp even if the app is silent), headphone clean/processed mix, 24-bit/96 kHz, lightning + usb-c in the box, ios and android.</p></div>
+        <div class="node"><h3><span class="tag">alt</span>tiers</h3><p>budget: irig usb $69.99. pro: focusrite scarlett solo 4th gen $169.99 (lowest measured latency class, balanced outs into amp or pa) · stage: zoom u-24 $159.99 (aa-battery power, hardware direct monitoring).</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Latency<br>&amp; Next</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">truth</span>9–15 ms round trip, interface-dominated</h3><p>at 48 kHz / 64-frame buffers, measured ios round trips run 8.9 ms (scarlett 2i2) to 14.6 ms (irig hd). the buffer stage is the only software-controlled part — everything else is hardware. bluetooth is unusable (230–310 ms).</p></div>
+        <div class="node"><h3><span class="tag">app</span>playAndRecord + route handling</h3><p>expo-audio wrappers add their own buffering, so live-looping feel ultimately wants the native module (avAudioEngine / remoteio) with control over the io buffer — the audit’s phase-1 native mixer, already mapped to prepareToRecordAsync → record → stop, with getAvailableInputs() for picking the interface.</p></div>
+      </td>
+    </tr>
+
+    <tr>
+      <td class="cat-cell" style="border-bottom: none;"><h2 class="cat-title">Ledger</h2></td>
+      <td class="node-cell" style="border-bottom: none;">
+        <div class="node"><h3><span class="tag">state</span>two commits on audio-only</h3><p>d388360 baseline · b895f2e audio-only capture. local only, not pushed — pushing to shortformstudio/looplayer stays a separate decision. next session: native recorder parity on a device build.</p></div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="footer">certified - looplayer studio - the take is the performance</div>
+</div>
+</body>
+</html>
