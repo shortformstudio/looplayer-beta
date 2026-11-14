@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>looplayer — session chronicle 2026-10-28</title>
+<style>
+  @page { size: A4 landscape; margin: 15mm 20mm; background-color: #FCFCFC; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Avenir Next', 'Avenir', sans-serif;
+    color: #222;
+    background: #e8e6df;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 40px 20px;
+  }
+  .sheet {
+    position: relative;
+    width: min(1120px, 100%);
+    background: #FCFCFC;
+    padding: 42px 54px 70px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 24px 60px -24px rgba(0,0,0,.28);
+  }
+  .alchemy-bar {
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(90deg, #E6D0CE, #D4DFD8, #C4C9D6, #E8D5B5);
+    margin-bottom: 34px;
+  }
+  .header-title {
+    font-family: 'Avenir Next', 'Avenir', sans-serif;
+    font-weight: 200;
+    font-size: clamp(80px, 14vw, 180px);
+    line-height: 0.82;
+    letter-spacing: -0.03em;
+    text-transform: lowercase;
+    color: #111;
+    margin: 0 0 18px 0;
+    max-width: none;
+  }
+  .header-title .rest {
+    display: block;
+    font-size: 0.22em;
+    letter-spacing: 0.18em;
+    color: #999;
+    margin-top: 8px;
+    font-weight: 300;
+  }
+  .header-sub {
+    font-weight: 400;
+    font-size: 8pt;
+    letter-spacing: 2px;
+    color: #777;
+    text-transform: lowercase;
+    margin-bottom: 26px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  .root-cell {
+    width: 19%;
+    text-align: right;
+    padding-right: 30px;
+    border-right: 1px solid #E0E0E0;
+    vertical-align: middle;
+  }
+  .root-title {
+    font-weight: 200;
+    font-size: 26pt;
+    line-height: 1.1;
+    letter-spacing: 1px;
+  }
+  .root-title small {
+    display: block;
+    font-weight: 400;
+    font-size: 8pt;
+    letter-spacing: 2px;
+    color: #999;
+    text-transform: lowercase;
+    margin-top: 10px;
+  }
+  .cat-cell {
+    width: 21%;
+    padding: 24px 22px;
+    border-right: 1px solid #F0F0F0;
+    border-bottom: 1px solid #F0F0F0;
+    vertical-align: top;
+  }
+  .cat-title {
+    font-weight: 400;
+    font-size: 10pt;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #555;
+    margin: 0;
+  }
+  .node-cell {
+    width: 60%;
+    padding: 24px 26px;
+    border-bottom: 1px solid #F0F0F0;
+    vertical-align: top;
+  }
+  .node {
+    border-left: 2px solid #EAEAEA;
+    padding-left: 15px;
+    margin-bottom: 18px;
+    transition: border-color .3s;
+  }
+  .node:hover { border-left-color: #c9a45c; }
+  .node:last-child { margin-bottom: 0; }
+  .node h3 {
+    font-weight: 400;
+    font-size: 11.5pt;
+    margin: 0 0 4px 0;
+    color: #111;
+  }
+  .node a {
+    color: #111;
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-bottom-color .3s;
+  }
+  .node a:hover { border-bottom-color: #c9a45c; }
+  .node p {
+    font-weight: 200;
+    font-size: 9pt;
+    margin: 0;
+    color: #666;
+    line-height: 1.45;
+  }
+  .node .tag {
+    display: inline-block;
+    font-weight: 400;
+    font-size: 6.5pt;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #b09a6a;
+    margin-right: 8px;
+  }
+  .footer {
+    position: absolute;
+    bottom: 18px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-weight: 200;
+    font-size: 7pt;
+    letter-spacing: 2px;
+    color: #AAA;
+    text-transform: uppercase;
+  }
+  @media (max-width: 760px) {
+    .sheet { padding: 30px 22px 64px; }
+    .root-cell { display: block; width: 100%; text-align: left; border-right: none; padding: 0 0 16px 0; }
+    .cat-cell, .node-cell { display: block; width: 100%; border-right: none; padding: 14px 0; }
+    .root-title { font-size: 18pt; }
+    .header-title { font-size: 64px; }
+    .header-title .rest { font-size: 0.28em; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="alchemy-bar"></div>
+  <div class="header-title">looplayer<span class="rest">session chronicle</span></div>
+  <div class="header-sub">2026-10-28 · video baseline · audio-only branch · guitar interface research · the take is the performance</div>
+
+  <table>
+    <tr>
+      <td rowspan="6" class="root-cell">
+        <div class="root-title">session<br>notes<small>three deliverables · one branch · zero video artifacts</small></div>
+      </td>
+      <td class="cat-cell"><h2 class="cat-title">The<br>Ask</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">intent</span>three threads, one session</h3><p>consolidate the best of every video version into a final baseline to iterate on · branch the app for audio-only layers using the mic at highest fidelity (no video artifacts to post-edit around) · research mobile accessories that connect a guitar to an amp with the phone as a loop-pedal mimic.</p></div>
+        <div class="node"><h3><span class="tag">context</span>the tree had no git</h3><p>looplayer rode fully uncommitted — origin held an older SDK-57 main @ e5ea992 while the live tree was SDK 58 with expo-dev-client + eas.json already in place (audit phase 0 largely done). "Branch the app" required version control to exist first.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Video<br>Baseline</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">verdict</span>the live tree already IS the consolidation</h3><p>the archive (07-archive/looplayer-legacy/Layered-Loop-Studio-main) turned out to be a server-side monorepo (api-server/api-zod/db/mockup-sandbox) whose "mobile" was only compiled dist + CocoaPods — zero hand-written mobile source stranded. nothing to port.</p></div>
+        <div class="node"><h3><span class="tag">commit</span>d388360 — baseline on main</h3><p>secrets preflight clean (only .env.example, no key material). 282 files committed as the iterate-on video baseline: SDK 58, Lumina aesthetic port, cassette-deck transport, production-grade web mix engine, state machine v2, .gitignore corrected to /ios/ + /android/ (native module no longer swallowed).</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">The<br>Seam</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">finding</span>video coupling is purely in capture</h3><p>useRecording.ts:177 records through cameraRef.recordAsync({codec:"hvc1"}), trapping every performance in HEVC. WebRecorder.start() hard-requires a video track (line 170 throws without one). The web mix engine was already audio-first — decodes audio out of the take, locks to the AudioContext clock, video as muted picture heads. So the fix is to cut the capture seam, not touch the engine.</p></div>
+        <div class="node"><h3><span class="tag">insight</span>browser speech DSP degrades instruments</h3><p>getUserMedia({audio:true}) enables echoCancellation, noiseSuppression, and autoGainControl by default — filters tuned for voice calls that audibly duck, band-limit, and gate guitar and singing. The audio-only path turns all three off and pins 48 kHz stereo.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Audio-Only<br>Branch</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">design</span>lib/captureProfile.ts — the fidelity contract</h3><p>one testable place for "highest fidelity": 48 kHz stereo, speech DSP off on web, native options from expo-audio literals (MPEG4AAC "aac " with trailing space, AudioQuality.MAX=127, Android audioSource "unprocessed" — the analogue of disabling web DSP). Pure module, no expo/react imports, unit-testable in node jest.</p></div>
+        <div class="node"><h3><span class="tag">web</span>utils/audio-recording.ts — AudioOnlyRecorder</h3><p>opens the mic directly at the profile rate, produces a pure audio container (Opus-in-webm preferred, AAC-in-mp4 on Safari), mirrors WebRecorder lifecycle so the hook swaps either behind one contract. onLevel metering preserved.</p></div>
+        <div class="node"><h3><span class="tag">wiring</span>useRecording + camera.tsx</h3><p>audioOnly flag routes the web capture: skips camera warm-up gate and video-element hunt entirely; stopRecording and unmount cleanup route to whichever recorder is live. camera.tsx defaults audioOnly ON (this is the audio-only branch); camera permission gate skipped when no camera is in the path.</p></div>
+        <div class="node"><h3><span class="tag">commit</span>b895f2e — the branch</h3><p>+697 lines across 5 files. The web mix engine needed no change — it was already audio-first by construction. Native recorder path mapped (prepareToRecordAsync → record → stop, getAvailableInputs() for interface selection) but deferred to next session per the audit's 1–2 week phase-1 estimate.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell"><h2 class="cat-title">Signal<br>Chain</h2></td>
+      <td class="node-cell">
+        <div class="node"><h3><span class="tag">pick</span>IK iRig HD X — $119.99 best overall</h3><p>1 MΩ Hi-Z instrument input · 1/4" amp out with a direct↔processed switch (dry guitar reaches the amp even when the app is silent) · headphone out with clean/processed monitor mix · 24-bit / 44.1–96 kHz · Lightning + USB-C cables in the box · iOS and Android 5+ · bus-powered.</p></div>
+        <div class="node"><h3><span class="tag">latency</span>9–15 ms round trip, interface-dominated</h3><p>measured iOS round trips at 48 kHz/64-frame buffers: Scarlett 2i2 8.9 ms → iRig HD (Lightning) 14.6 ms. The buffer stage is the only software-controlled part; everything else is hardware. Bluetooth is unusable (230–310 ms). For looping: what breaks a take is inconsistent or uncompensated latency, not a stable 12 ms.</p></div>
+        <div class="node"><h3><span class="tag">tiers</span>budget / pro / stage</h3><p>budget: iRig USB $69.99 (digital USB-C, Hi-Z in, dedicated amp out, iOS + Android) · pro: Focusrite Scarlett Solo 4th gen $169.99 (lowest measured latency class, zero-latency direct monitoring, balanced outs) · stage: Zoom U-24 $159.99 (AA-battery power, hardware direct monitoring — only candidate independent of the phone).</p></div>
+        <div class="node"><h3><span class="tag">app</span>OS requirements for phone-as-looper</h3><p>iOS: AVAudioSession .playAndRecord, route-change notifications for plug/unplug, small preferredIOBufferDuration. Android: USB host (OTG), powered hub for bus-powered interfaces, UAC1 sample-rate subset (48k max). Both need the audio session to carry input+output simultaneously — the audio-only branch's capture profile already satisfies this.</p></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="cat-cell" style="border-bottom: none;"><h2 class="cat-title">Ledger</h2></td>
+      <td class="node-cell" style="border-bottom: none;">
+        <div class="node"><h3><span class="tag">verify</span>typecheck clean · jest 51/51 · web E2E 9 passed</h3><p>the 2 failing E2E specs (M03-M05, M12) are pre-existing — proven by running a clean main checkout against its own Metro: both fail identically at helpers.ts:173 where the camera record flow under fake media streams never lands a take. Not caused by the audio-only change.</p></div>
+        <div class="node"><h3><span class="tag">state</span>three commits, local only</h3><p>d388360 baseline · b895f2e audio-only capture · 025739f explainer sheet. Branch audio-only, tree clean, not pushed. Open threads: push-to-origin decision · native device-build verification · native mixer parity (audit phase 1, next session).</p></div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="footer">certified - looplayer studio - the take is the performance · 2026-10-28</div>
+</div>
+</body>
+</html>
