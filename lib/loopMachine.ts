@@ -157,7 +157,10 @@ export function reduceLoopIntent(
   intent: LoopIntent,
   prev: MachineState,
   beatsPerLoop: number,
-  clockRunning: boolean
+  clockRunning: boolean,
+  /** Playhead to resume from on TOGGLE_PLAYBACK → play. Supplied by the
+   *  provider (0 when the transport has never been paused). */
+  resumeFromMs = 0
 ): ReduceResult {
   const effects: MachineEffect[] = [];
   const s = { ...prev };
@@ -684,7 +687,10 @@ export function reduceLoopIntent(
         effects.push({ type: "STOP_CLOCK" });
       } else {
         s.transport = "running";
-        effects.push({ type: "START_CLOCK", fromPositionMs: 0 });
+        // Resume at the frozen playhead — pause is a hold, not a rewind.
+        // The provider hands in the exact paused phase, so the stack
+        // restarts where the ear left it.
+        effects.push({ type: "START_CLOCK", fromPositionMs: resumeFromMs });
       }
       return { state: s, effects };
     }

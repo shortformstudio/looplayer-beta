@@ -407,6 +407,20 @@ describe("reduceLoopIntent", () => {
     expect(resumed.effects.some((e) => e.type === "START_CLOCK")).toBe(true);
   });
 
+  it("resumes at the paused playhead, not at the loop head", () => {
+    const prev = idleState({ phase: "playing", masterDuration: 3000, transport: "running" });
+    const paused = reduceLoopIntent({ type: "TOGGLE_PLAYBACK" }, prev, 4, true);
+    const resumed = reduceLoopIntent(
+      { type: "TOGGLE_PLAYBACK" },
+      paused.state,
+      4,
+      false,
+      1834.5
+    );
+    const start = resumed.effects.find((e) => e.type === "START_CLOCK");
+    expect(start).toEqual({ type: "START_CLOCK", fromPositionMs: 1834.5 });
+  });
+
   // ── 13. DISARM from armed ─────────────────────────────────────────────
   it("disarms back to playing phase", () => {
     const prev = idleState({ phase: "armed", masterDuration: 3000, loops: [makeLoop()] });

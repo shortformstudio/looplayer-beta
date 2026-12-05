@@ -8,6 +8,13 @@
  * ctx.destination, bypassing the layer master bus, so it can never leak
  * into the composite export (deliberation 05 pipeline).
  *
+ * The grid is PROJECTED FROM THE MASTER TIMELINE (lib/clockMatrix), never
+ * from a free-running counter. Every hop of `nextBeatTime += beatMs` is
+ * relative to a phase that came from the epoch, so a take landing that
+ * re-anchors the epoch (restart-together) re-projects the grid instead of
+ * leaving the click a few milliseconds off the loops — the invisible
+ * offset that made overdubs land late.
+ *
  * Native path: pre-generated wav scheduled against the monotonic master
  * (bridge jitter accepted — the falsifying evidence watches it).
  */
@@ -15,31 +22,87 @@ import { Platform } from "react-native";
 import { ensureGraph } from "@/utils/webAudioGraph";
 import { encodeWavPcm16 } from "@/utils/wav";
 import { beatMs as beatUnit } from "@/lib/loopModel";
+import { msUntilNextBeat, normalizePhase } from "@/lib/clockMatrix";
 
 export interface ClickConfig {
   masterDuration: number;
   beatsPerLoop: number;
+  /** master epoch — the click grid is a projection of this */
+  epochMs: number;
 }
+
+/** One shared read of the master timeline (same shape as the mix engine). */
+export interface ClickTimeline {
+  epochMs: number;
+  nowMs: number;
+  masterDurationMs: number;
+}
+
+type GetTimeline = () => ClickTimeline | null;
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let nextBeatTime = 0; // audio-clock seconds
 let beatIdx = 0;
 let cfg: ClickConfig | null = null;
+let timelineReader: GetTimeline | null = null;
+/** Oscillators already scheduled — cancelled on re-projection so a restart
+ *  never double-clicks. */
+const scheduled: Array<{ osc: OscillatorNode; at: number }> = [];
 
-/** Start the web click scheduler aligned to the monotonic master phase. */
-export function startClickTrack(config: ClickConfig, getPlaybackPosition: () => number | null): void {
+/** Start the web click scheduler aligned to the master timeline. */
+export function startClickTrack(config: ClickConfig, getTimeline: GetTimeline): void {
   if (Platform.OS !== "web") return;
   const ctx = ensureGraph();
   if (!ctx) return;
   stopClickTrack();
   cfg = config;
-  beatIdx = 0;
-  const beatMs = beatUnit(config.masterDuration, config.beatsPerLoop);
-  const pos = getPlaybackPosition() ?? 0;
-  const remain = beatMs - (pos % beatMs);
-  nextBeatTime = ctx.currentTime + remain / 1000;
+  timelineReader = getTimeline;
+  projectGrid(ctx);
   scheduleClicks();
   timer = setInterval(scheduleClicks, 25);
+}
+
+/** Re-project the grid from a fresh timeline sample (epoch re-anchor, seek,
+ *  master change). Cheap; safe to call on every clock version bump. */
+export function syncClickTrack(): void {
+  if (Platform.OS !== "web" || !cfg) return;
+  const ctx = ensureGraph();
+  if (!ctx) return;
+  cancelScheduledFrom(ctx.currentTime);
+  projectGrid(ctx);
+  scheduleClicks();
+}
+
+/** Anchor `nextBeatTime`/`beatIdx` to the master phase. */
+function projectGrid(ctx: AudioContext): void {
+  if (!cfg) return;
+  const beatMs = beatUnit(cfg.masterDuration, cfg.beatsPerLoop);
+  const sample = timelineReader?.() ?? {
+    epochMs: cfg.epochMs,
+    nowMs: Date.now(),
+    masterDurationMs: cfg.masterDuration,
+  };
+  const span = sample.masterDurationMs > 0 ? sample.masterDurationMs : cfg.masterDuration;
+  const phase = normalizePhase(sample.nowMs - sample.epochMs, span);
+  const remain = msUntilNextBeat(phase, beatMs);
+  nextBeatTime = ctx.currentTime + remain / 1000;
+  // Index of the beat that fires at `nextBeatTime`, relative to the loop head.
+  const absoluteBeat = Math.round((phase + remain) / beatMs);
+  beatIdx = ((absoluteBeat % cfg.beatsPerLoop) + cfg.beatsPerLoop) % cfg.beatsPerLoop;
+}
+
+function cancelScheduledFrom(audioNow: number): void {
+  for (let i = scheduled.length - 1; i >= 0; i--) {
+    const entry = scheduled[i];
+    if (entry.at > audioNow) {
+      try {
+        entry.osc.stop(audioNow);
+      } catch {
+        /* already stopped */
+      }
+      scheduled.splice(i, 1);
+    }
+  }
 }
 
 function scheduleClicks(): void {
@@ -51,6 +114,11 @@ function scheduleClicks(): void {
     click(ctx, nextBeatTime, accent);
     nextBeatTime += beatMs / 1000;
     beatIdx += 1;
+  }
+  // Drop finished entries so the cancel list stays bounded.
+  const horizon = ctx.currentTime - 0.2;
+  for (let i = scheduled.length - 1; i >= 0; i--) {
+    if (scheduled[i].at < horizon) scheduled.splice(i, 1);
   }
 }
 
@@ -66,6 +134,7 @@ function click(ctx: AudioContext, when: number, accent: boolean): void {
   gain.connect(ctx.destination);
   osc.start(when);
   osc.stop(when + 0.06);
+  scheduled.push({ osc, at: when });
 }
 
 export function stopClickTrack(): void {
@@ -73,7 +142,11 @@ export function stopClickTrack(): void {
     clearInterval(timer);
     timer = null;
   }
+  const ctx = ensureGraph();
+  if (ctx) cancelScheduledFrom(ctx.currentTime - 0.001);
+  scheduled.length = 0;
   cfg = null;
+  timelineReader = null;
 }
 
 /* ── native: pre-generated click wav, monotonic-scheduled ─────────────── */

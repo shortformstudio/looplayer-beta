@@ -4,6 +4,12 @@ import {
   pickAudioOnlyMimeType,
 } from "@/lib/captureProfile";
 
+/** Monotonic ms in the same domain as the loop clock (performance.now). */
+function monoNowMs(): number {
+  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+  return perf && typeof perf.now === "function" ? perf.now() : Date.now();
+}
+
 /**
  * Audio-only web recorder — high-fidelity microphone capture with no camera
  * in the signal path.
@@ -52,6 +58,16 @@ export class AudioOnlyRecorder {
   private starting = false;
   /** Live amplitude callback (0..1) — fired ~10x/sec while recording. */
   onLevel: ((level: number) => void) | null = null;
+  /** Monotonic instant the encoder actually began capturing, read at the
+   *  MediaRecorder `start` event. Recording phase alignment anchors here —
+   *  never to the tap that called start() (see lib/clockMatrix.ts). */
+  captureStartMs: number | null = null;
+  /** start() call → capture start, measured (getUserMedia + encoder
+   *  spin-up). Reported so the take can log and compensate. */
+  captureSpinUpMs = 0;
+  private startCalledMs = 0;
+  /** Fired once, at the encoder's real start. */
+  onCaptureStart: ((atMs: number) => void) | null = null;
 
   /** The sample rate the mic was actually opened at (for reporting). */
   get actualSampleRate(): number | null {
@@ -128,6 +144,9 @@ export class AudioOnlyRecorder {
     }
     this.starting = true;
     this.stopRequested = false;
+    this.captureStartMs = null;
+    this.captureSpinUpMs = 0;
+    this.startCalledMs = monoNowMs();
 
     return new Promise<AudioRecordingResult>((resolve, reject) => {
       this.pendingResolve = resolve;
@@ -177,6 +196,16 @@ export class AudioOnlyRecorder {
           return;
         }
         this.chunks = [];
+
+        // Capture-start stamp: the encoder announces the instant it begins
+        // producing samples. This — not startCalledMs — is what the take's
+        // first sample corresponds to.
+        this.mediaRecorder.onstart = () => {
+          const at = monoNowMs();
+          this.captureStartMs = at;
+          this.captureSpinUpMs = at - this.startCalledMs;
+          this.onCaptureStart?.(at);
+        };
 
         this.mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) {

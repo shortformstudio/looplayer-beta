@@ -23,6 +23,7 @@ import {
 } from "@/lib/loopMachine";
 import type { Loop, Phase, PendingLoop, TrackPatch, SavedSession } from "@/lib/loopTypes";
 import { useLoopClock, nowMs } from "./LoopClockProvider";
+import { capturePhaseZeroOffsetMs } from "@/lib/clockMatrix";
 import { useLoopPersistence } from "./LoopPersistenceProvider";
 import { deleteMedia, loadMedia } from "@/utils/webMediaStore";
 
@@ -49,6 +50,7 @@ interface LoopStateContextType {
   disarmRecording: () => void;
   extendDisarmTimer: () => void;
   startRecording: () => void;
+  stampCaptureStart: (atMs: number) => void;
   stopAndMeasure: () => number;
   abortRecording: () => void;
   onRecordingCompleteWithRaw: (
@@ -78,6 +80,8 @@ interface LoopStateContextType {
   setSoloedId: (id: string | null) => void;
   getPlaybackPosition: () => number | null;
   subscribePlayback: (cb: (positionMs: number) => void) => () => void;
+  getTimeline: () => import("./LoopClockProvider").ClockTimeline | null;
+  epochVersion: number;
   savedSessions: SavedSession[];
   saveCurrentToSessions: (name?: string) => void;
   loadSession: (session: SavedSession) => Promise<boolean>;
@@ -226,6 +230,9 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
   /** Boundary offset stamped at START_RECORDING — the take's phase-zero
    *  expressed as milliseconds into the recording (deliberation 02). */
   const recordingBoundaryOffset = useRef<number | null>(null);
+  /** Monotonic instant the encoder truly began capturing. The dispatch tap
+   *  is only provisional: the recorder's own `start` event re-stamps here. */
+  const captureStartTime = useRef<number>(0);
   const recordingTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const lockBeatsPerLoop = useCallback((b: number) => {
@@ -355,7 +362,13 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
   const dispatch = useCallback(
     (intent: LoopIntent): boolean => {
       const prev = buildMachineState();
-      const result = reduceLoopIntent(intent, prev, beatsRef.current, clock.isClockRunning());
+      const result = reduceLoopIntent(
+        intent,
+        prev,
+        beatsRef.current,
+        clock.isClockRunning(),
+        clock.getPausedOffset()
+      );
       if (result.rejected) {
         setLastRejected(result.rejected);
         logMachineEvent(intent.type, prev.phase, prev.phase, result.rejected);
@@ -658,6 +671,23 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     }, ms);
   }, [clock]);
 
+  /** Compute the take's phase-zero offset from a specific instant.
+   *  Exposed in one place so dispatch-time and capture-time use identical
+   *  math (lib/clockMatrix). */
+  const boundaryOffsetAt = useCallback((atMs: number): number | null => {
+    const timeline = clock.getTimeline();
+    if (!timeline || !(timeline.masterDurationMs > 0)) return null;
+    return Math.round(
+      capturePhaseZeroOffsetMs(
+        {
+          epochMs: timeline.epochMs,
+          masterDurationMs: timeline.masterDurationMs,
+        },
+        atMs
+      )
+    );
+  }, [clock]);
+
   const startRecording = useCallback(() => {
     if (recordingTimer.current) {
       clearInterval(recordingTimer.current);
@@ -665,22 +695,38 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     }
     const ok = dispatch({ type: "START_RECORDING" });
     if (!ok) return;
-    recordingStartTime.current = nowMs();
-    // Predictive early start, post-trim (deliberation 02): stamp the loop
-    // boundary the take is quantized to — the take's phase-zero lives
-    // there, expressed as an offset into the recording. The recorder was
-    // armed ahead of the boundary, so the offset absorbs spin-up latency.
-    const md = masterDurationRef.current;
-    if (md && md > 0) {
-      const pos = clock.getPlaybackPosition() ?? 0;
-      recordingBoundaryOffset.current = Math.round(((md - (pos % md)) % md));
-    } else {
-      recordingBoundaryOffset.current = null;
-    }
+    const dispatchMs = nowMs();
+    recordingStartTime.current = dispatchMs;
+    captureStartTime.current = dispatchMs;
+    // Provisional stamp at the dispatch tap — replaced by the authoritative
+    // stamp when the encoder reports its real start (stampCaptureStart).
+    recordingBoundaryOffset.current = boundaryOffsetAt(dispatchMs);
     recordingTimer.current = setInterval(() => {
       setRecordingDuration(nowMs() - recordingStartTime.current);
     }, 500);
-  }, [dispatch, clock]);
+  }, [dispatch, boundaryOffsetAt]);
+
+  /**
+   * Authoritative capture-start stamp, called from the recorder's
+   * MediaRecorder `start` event.
+   *
+   * The gap between the record tap and the encoder's first sample is the
+   * variable that made successive layers land at different offsets —
+   * getUserMedia plus encoder spin-up ranges from tens to hundreds of
+   * milliseconds per take. Re-anchoring the take's phase-zero to the real
+   * capture instant is what makes every loop playback exactly where it was
+   * performed.
+   */
+  const stampCaptureStart = useCallback((atMs: number) => {
+    if (recordingStartTime.current === 0) return;
+    captureStartTime.current = atMs;
+    // The stopwatch measures media, so it starts at the capture instant.
+    recordingStartTime.current = atMs;
+    recordingBoundaryOffset.current = boundaryOffsetAt(atMs);
+    if (__DEV__) {
+      console.log("[record] capture anchored at", Math.round(atMs));
+    }
+  }, [boundaryOffsetAt]);
 
   const stopAndMeasure = useCallback((): number => {
     if (recordingStartTime.current === 0) return 0;
@@ -701,6 +747,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       recordingTimer.current = null;
     }
     recordingStartTime.current = 0;
+    captureStartTime.current = 0;
     recordingBoundaryOffset.current = null;
     dispatch({ type: "RECORDING_FAILED" });
   }, [dispatch]);
@@ -922,6 +969,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       disarmRecording,
       extendDisarmTimer,
       startRecording,
+      stampCaptureStart,
       stopAndMeasure,
       abortRecording,
       onRecordingCompleteWithRaw,
@@ -945,6 +993,8 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       setSoloedId,
       getPlaybackPosition: clock.getPlaybackPosition,
       subscribePlayback: clock.subscribePlayback,
+      getTimeline: clock.getTimeline,
+      epochVersion: clock.epochVersion,
       savedSessions,
       saveCurrentToSessions,
       loadSession,
@@ -974,6 +1024,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       armRecording,
       disarmRecording,
       startRecording,
+      stampCaptureStart,
       stopAndMeasure,
       abortRecording,
       onRecordingCompleteWithRaw,

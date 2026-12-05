@@ -7,6 +7,7 @@ import {
   stopNativeClick,
   beatRemainingMs,
 } from "@/utils/clickTrack";
+import type { ClickTimeline } from "@/utils/clickTrack";
 import { beatMs as beatUnit } from "@/lib/loopModel";
 
 /**
@@ -26,6 +27,8 @@ export function useMetronome({
   beatsPerLoop,
   getPlaybackPosition,
   subscribePlayback,
+  getTimeline,
+  epochVersion,
   monitorOn,
   monitorRoute,
 }: {
@@ -34,6 +37,10 @@ export function useMetronome({
   beatsPerLoop: number;
   getPlaybackPosition: () => number | null;
   subscribePlayback: (cb: (pos: number) => void) => () => void;
+  /** Shared master timeline — the click grid is projected from it. */
+  getTimeline: () => ClickTimeline | null;
+  /** Bumped whenever the epoch re-anchors; the grid re-projects. */
+  epochVersion: number;
   monitorOn: boolean;
   monitorRoute: string;
 }) {
@@ -47,7 +54,15 @@ export function useMetronome({
       return;
     }
     if (Platform.OS === "web") {
-      startClickTrack({ masterDuration, beatsPerLoop }, getPlaybackPosition);
+      const sample = getTimeline();
+      startClickTrack(
+        {
+          masterDuration,
+          beatsPerLoop,
+          epochMs: sample?.epochMs ?? Date.now(),
+        },
+        getTimeline
+      );
       return () => stopClickTrack();
     }
     // Native: the click shares the OS output route with the layers, so
@@ -74,5 +89,15 @@ export function useMetronome({
       unsub();
       stopNativeClick();
     };
-  }, [active, masterDuration, beatsPerLoop, getPlaybackPosition, subscribePlayback, monitorOn, monitorRoute]);
+  }, [
+    active,
+    masterDuration,
+    beatsPerLoop,
+    getPlaybackPosition,
+    subscribePlayback,
+    getTimeline,
+    epochVersion,
+    monitorOn,
+    monitorRoute,
+  ]);
 }

@@ -44,6 +44,7 @@ async function probeNativeMediaDuration(uri: string): Promise<number | null> {
 
 export function useRecording({
   startRecording,
+  stampCaptureStart,
   stopAndMeasure,
   abortRecording,
   onRecordingCompleteWithRaw,
@@ -56,6 +57,8 @@ export function useRecording({
   audioOnly = false,
 }: {
   startRecording: () => void;
+  /** Called from the recorder's real start event to anchor the take. */
+  stampCaptureStart: (atMs: number) => void;
   stopAndMeasure: () => number;
   abortRecording: () => void;
   onRecordingCompleteWithRaw: (
@@ -92,6 +95,7 @@ export function useRecording({
         try {
           startRecording();
           const recorder = new AudioOnlyRecorder();
+          recorder.onCaptureStart = stampCaptureStart;
           audioRecorderRef.current = recorder;
           const result = await recorder.start({ maxDuration: 300 });
           audioRecorderRef.current = null;
@@ -170,6 +174,7 @@ export function useRecording({
         // Dispatch START_RECORDING only after the camera is confirmed ready.
         startRecording();
         const recorder = new WebRecorder();
+        recorder.onCaptureStart = stampCaptureStart;
         webRecorderRef.current = recorder;
         const result = await recorder.start(videoEl, { maxDuration: 300 });
         webRecorderRef.current = null;
@@ -248,7 +253,7 @@ export function useRecording({
       }
       stopFlag.current = false;
     }
-  }, [startRecording, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw, disarmRecording, queueAudioMode, monitorRoute, cameraRef, cameraReady, audioRecordMode, audioOnly]);
+  }, [startRecording, stampCaptureStart, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw, disarmRecording, queueAudioMode, monitorRoute, cameraRef, cameraReady, audioRecordMode, audioOnly]);
 
   const stopRecording = useCallback(() => {
     if (Platform.OS === "web") {

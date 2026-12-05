@@ -28,6 +28,8 @@ interface LoopContextType {
   disarmRecording: () => void;
   extendDisarmTimer: () => void;
   startRecording: () => void;
+  /** Re-anchor a live take to the recorder's true capture instant. */
+  stampCaptureStart: (atMs: number) => void;
   stopAndMeasure: () => number;
   abortRecording: () => void;
   onRecordingCompleteWithRaw: (
@@ -57,6 +59,11 @@ interface LoopContextType {
   setSoloedId: (id: string | null) => void;
   getPlaybackPosition: () => number | null;
   subscribePlayback: (cb: (positionMs: number) => void) => () => void;
+  /** One shared sample of the master timeline (epoch + now + length). */
+  getTimeline: () => import("./LoopClockProvider").ClockTimeline | null;
+  /** Bumped on every epoch re-anchor / master change — lookahead schedulers
+   *  re-project on it. */
+  epochVersion: number;
   savedSessions: import("@/lib/loopTypes").SavedSession[];
   saveCurrentToSessions: (name?: string) => void;
   loadSession: (session: import("@/lib/loopTypes").SavedSession) => Promise<boolean>;

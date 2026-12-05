@@ -7,6 +7,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { useLoopClock, nowMs } from "@/context/LoopClockProvider";
 import { attachLayer, detachLayer, dipLayer, ensureGraph, setLayerFx } from "@/utils/webAudioGraph";
 import { stopWebMix, syncWebMix } from "@/utils/webMixEngine";
+import { rateCorrection, phaseErrorMs, shouldBend } from "@/lib/clockMatrix";
 import { pollUntil } from "@/utils/poll";
 
 const clampRate = (r: number) => Math.max(0.25, Math.min(2, r));
@@ -268,18 +269,14 @@ function VideoLayer({ loop, isPlaying, opacity, zIndex, volume, rate = 1, master
               const mediaPhase = (((mediaMs - loop.startTrim) % loopLen) + loopLen) % loopLen;
               const masterPos = clock.getPlaybackPosition();
               if (masterPos !== null) {
-                const masterPhase = ((masterPos % loopLen) + loopLen) % loopLen;
-                let err = masterPhase - mediaPhase;
-                if (err > loopLen / 2) err -= loopLen;
-                if (err < -loopLen / 2) err += loopLen;
+                const err = phaseErrorMs(masterPos, mediaPhase, loopLen);
                 if (loop.layerIndex === 0) {
                   clock.nudgePhase(err);
                   effRateRef.current = 1;
-                } else if (Math.abs(err) < 8) {
+                } else if (!shouldBend(err)) {
                   effRateRef.current = 1;
                 } else {
-                  effRateRef.current =
-                    1 + Math.max(-0.005, Math.min(0.005, err / loopLen));
+                  effRateRef.current = rateCorrection(err, loopLen);
                 }
                 try {
                   p.playbackRate = clampedRate * effRateRef.current;
@@ -433,7 +430,7 @@ export default function VideoStack({
       playing: isPlaying,
       volumes: mixVolumes,
       masterVolume: globalVolume,
-      getPosition: () => clock.getPlaybackPosition(),
+      getTimeline: () => clock.getTimeline(),
     });
   });
 

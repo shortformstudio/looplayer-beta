@@ -97,6 +97,13 @@ export class WebRecorder {
   private starting = false;
   /** Live amplitude callback (0..1) — fired ~10x/sec while recording. */
   onLevel: ((level: number) => void) | null = null;
+  /** Monotonic instant the encoder actually began capturing (MediaRecorder
+   *  `start` event) — the take's phase-alignment anchor. */
+  captureStartMs: number | null = null;
+  /** start() call → capture start, measured. */
+  captureSpinUpMs = 0;
+  private startCalledMs = 0;
+  onCaptureStart: ((atMs: number) => void) | null = null;
 
   private startLevelProbe(): void {
     const stream = this.audioStream;
@@ -165,6 +172,12 @@ export class WebRecorder {
     }
     this.starting = true;
     this.stopRequested = false;
+    this.captureStartMs = null;
+    this.captureSpinUpMs = 0;
+    this.startCalledMs =
+      typeof performance !== "undefined" && typeof performance.now === "function"
+        ? performance.now()
+        : Date.now();
 
     const videoStream = videoElement.srcObject as MediaStream | null;
     if (!videoStream || videoStream.getVideoTracks().length === 0) {
@@ -210,6 +223,16 @@ export class WebRecorder {
           videoBitsPerSecond: 8_000_000,
         });
         this.chunks = [];
+
+        this.mediaRecorder.onstart = () => {
+          const at =
+            typeof performance !== "undefined" && typeof performance.now === "function"
+              ? performance.now()
+              : Date.now();
+          this.captureStartMs = at;
+          this.captureSpinUpMs = at - this.startCalledMs;
+          this.onCaptureStart?.(at);
+        };
 
         this.mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) {

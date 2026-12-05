@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   clockNowMs,
   startNativeTimeline,
@@ -23,6 +23,14 @@ export function nowMs(): number {
  *  native warning and the seek window point at the same instant. */
 const BOUNDARY_WARNING_LEAD_MS = 150;
 
+/** One shared read of the master timeline — the scheduling primitive every
+ *  audio path projects from (see lib/clockMatrix.ts). */
+export interface ClockTimeline {
+  epochMs: number;
+  nowMs: number;
+  masterDurationMs: number;
+}
+
 interface LoopClockContextType {
   startClock: () => void;
   stopClock: () => void;
@@ -37,6 +45,12 @@ interface LoopClockContextType {
   /** Gentle PLL-style drift correction — fold a fraction of the measured
    *  phase error between the audio clock and the master into the epoch. */
   nudgePhase: (correctionMs: number, weight?: number) => void;
+  /** Sample the timeline once. null when the master length is unset. */
+  getTimeline: () => ClockTimeline | null;
+  /** Bumped whenever the epoch is re-anchored or the master length changes,
+   *  so lookahead schedulers (the click grid) can re-project instead of
+   *  drifting on a stale anchor. */
+  epochVersion: number;
 }
 
 const LoopClockContext = createContext<LoopClockContextType | null>(null);
@@ -47,6 +61,7 @@ export function LoopClockProvider({ children }: { children: React.ReactNode }) {
   const clockTickTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const clockSubscribers = useRef<Set<(positionMs: number) => void>>(new Set());
   const masterDurationRef = useRef<number | null>(null);
+  const [epochVersion, setEpochVersion] = useState(0);
 
   const tick = useCallback(() => {
     const md = masterDurationRef.current;
@@ -64,6 +79,7 @@ export function LoopClockProvider({ children }: { children: React.ReactNode }) {
     if (md && md > 0) {
       startNativeTimeline(md, clockEpoch.current, BOUNDARY_WARNING_LEAD_MS);
     }
+    setEpochVersion((v) => v + 1);
   }, [tick]);
 
   const stopClock = useCallback(() => {
@@ -106,6 +122,7 @@ export function LoopClockProvider({ children }: { children: React.ReactNode }) {
     clockEpoch.current = v;
     const md = masterDurationRef.current;
     if (md && md > 0) syncNativeTimeline(md, v);
+    setEpochVersion((n) => n + 1);
   }, []);
   const getPausedOffset = useCallback(() => clockPausedOffset.current, []);
   const setPausedOffset = useCallback((v: number) => { clockPausedOffset.current = v; }, []);
@@ -117,6 +134,14 @@ export function LoopClockProvider({ children }: { children: React.ReactNode }) {
     } else {
       stopNativeTimeline();
     }
+    setEpochVersion((n) => n + 1);
+  }, []);
+
+  /** One shared timeline sample — the only thing scheduling code reads. */
+  const getTimeline = useCallback((): ClockTimeline | null => {
+    const md = masterDurationRef.current;
+    if (!md || md <= 0) return null;
+    return { epochMs: clockEpoch.current, nowMs: nowMs(), masterDurationMs: md };
   }, []);
 
   // Unmount guard — a leaked 100ms tick keeps six subscribers churning
@@ -155,6 +180,8 @@ export function LoopClockProvider({ children }: { children: React.ReactNode }) {
     isClockRunning,
     setMasterDuration,
     nudgePhase,
+    getTimeline,
+    epochVersion,
   };
 
   return (

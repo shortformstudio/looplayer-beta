@@ -109,7 +109,7 @@ export default function CameraScreen() {
     loops, phase, pendingLoop, recordingDuration,
     isGlobalPlaying, masterDuration, isMasterLocked, lockMasterDuration, editingLoop, soloedId,
     monitorOn, setMonitorOn, metronomeOn, setMetronomeOn,
-    startRecording, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw,
+    startRecording, stampCaptureStart, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw,
     confirmLoop, confirmBracket, resizeBracket,
     discardPending, removeLoop, toggleGlobalPlayback,
     clearAll, maxLoops, startEditLoop, confirmEditBracket,
@@ -117,7 +117,8 @@ export default function CameraScreen() {
     finalizeProject, saveCurrentToSessions, updateLoopTrack,
     moveLoop, duplicateLoop,
     setSoloedId, beatsPerLoop, lockBeatsPerLoop, setBeatsPerLoop,
-    subscribePlayback, getPlaybackPosition, pendingBracketMs, setPendingBracket,
+    subscribePlayback, getPlaybackPosition, getTimeline, epochVersion,
+    pendingBracketMs, setPendingBracket,
     lastRejected, clearRejected, restorePlaybackAudioMode,
     extendDisarmTimer,
   } = useLoops();
@@ -167,6 +168,7 @@ export default function CameraScreen() {
     stopRecording,
   } = useRecording({
     startRecording,
+    stampCaptureStart,
     stopAndMeasure,
     abortRecording,
     onRecordingCompleteWithRaw,
@@ -209,6 +211,8 @@ export default function CameraScreen() {
     beatsPerLoop,
     getPlaybackPosition,
     subscribePlayback,
+    getTimeline,
+    epochVersion,
     monitorOn,
     monitorRoute,
   });
