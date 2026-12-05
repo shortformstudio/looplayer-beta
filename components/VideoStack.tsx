@@ -269,7 +269,9 @@ function VideoLayer({ loop, isPlaying, opacity, zIndex, volume, rate = 1, master
               const mediaPhase = (((mediaMs - loop.startTrim) % loopLen) + loopLen) % loopLen;
               const masterPos = clock.getPlaybackPosition();
               if (masterPos !== null) {
-                const err = phaseErrorMs(masterPos, mediaPhase, loopLen);
+                // signed error, positive when the media is BEHIND the master
+                // → bend the layer faster; the root steers the clock back.
+                const err = phaseErrorMs(mediaPhase, masterPos, loopLen);
                 if (loop.layerIndex === 0) {
                   clock.nudgePhase(err);
                   effRateRef.current = 1;
