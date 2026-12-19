@@ -25,11 +25,11 @@ export default function BeatsSheet({ visible, current, onSelect, onClose }: Beat
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={[styles.sheet, { backgroundColor: colors.background }]}>
+        <View style={[styles.sheet, { backgroundColor: "#141a1d", borderColor: colors.line }]}>
           <Text
-            style={[styles.title, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}
+            style={[styles.title, { fontFamily: font.thin, color: colors.primary, letterSpacing: tracking.wide }]}
           >
-            BEAT GRID
+            beat grid
           </Text>
           <Text style={[styles.sub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
             re-divides the grid inside the same loop length · your audio stays untouched
@@ -83,14 +83,14 @@ export default function BeatsSheet({ visible, current, onSelect, onClose }: Beat
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
+  backdrop: { flex: 1, backgroundColor: "rgba(7,9,13,0.78)", alignItems: "center", justifyContent: "center" },
   sheet: {
     width: "84%",
     maxWidth: 380,
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-    backgroundColor: "rgba(255,255,255,0.04)",
+    borderColor: "#333842",
+    backgroundColor: "#141a1d",
     padding: 20,
     gap: 12,
   },

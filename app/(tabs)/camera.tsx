@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -21,7 +22,11 @@ import * as Haptics from "expo-haptics";
 
 import { useLoops } from "@/context/LoopContext";
 import { useColors } from "@/hooks/useColors";
+import { BLUE, BLUE_DEEP, METAL, ON_TEXT } from "@/constants/colors";
 import { font, tracking } from "@/constants/typography";
+import { LinearGradient } from "expo-linear-gradient";
+import { FourScrews } from "@/components/BlueGlowFaceplate";
+import BlueGlowMixerModal from "@/components/BlueGlowMixerModal";
 import VideoStack from "@/components/VideoStack";
 import Transport from "@/components/Transport";
 import TrimEditor from "@/components/TrimEditor";
@@ -50,8 +55,9 @@ import { useExitGuard } from "@/hooks/useExitGuard";
 import { CameraTopBar } from "@/components/camera/TopBar";
 import { CameraStage } from "@/components/camera/CameraStage";
 import { formatDuration } from "@/lib/loopModel";
+import { releaseWarmAudioInput } from "@/utils/audio-recording";
 
-const NAVY_BG = "#040a14";
+const NAVY_BG = METAL.field;
 
 const BEATS_OPTIONS = [2, 4, 8, 16] as const;
 
@@ -109,6 +115,10 @@ export default function CameraScreen() {
     loops, phase, pendingLoop, recordingDuration,
     isGlobalPlaying, masterDuration, isMasterLocked, lockMasterDuration, editingLoop, soloedId,
     monitorOn, setMonitorOn, metronomeOn, setMetronomeOn,
+    setConfig,
+    latencyOffsetMs, setLatencyOffsetMs, lastLatencyCheck, isCheckingLatency, runLatencyCheck,
+    getRecordingBoundaryOffset,
+    canUndo, undoLabel, undoLastAction,
     startRecording, stampCaptureStart, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw,
     confirmLoop, confirmBracket, resizeBracket,
     discardPending, removeLoop, toggleGlobalPlayback,
@@ -151,12 +161,9 @@ export default function CameraScreen() {
     cameraRatio,
   } = useCameraStage({ paramRatio });
 
-  // ── Capture mode ───────────────────────────────────────────────────────
-  // This branch is audio-only: layers are captured as pure audio at the
-  // capture profile's high fidelity (48 kHz, speech DSP off), with no camera
-  // in the signal path. The take is the performance — no video artifact to
-  // post-edit around. Flip to false to restore camera-coupled video takes.
-  const [audioOnly] = useState(true);
+  // ── Capture & workflow mode (configured before starting the set) ───────
+  const audioOnly = !setConfig.videoEnabled;
+  const isFreeplay = setConfig.workflowMode === "freeplay";
 
   // ── Recording ─────────────────────────────────────────────────────────
   const {
@@ -164,6 +171,7 @@ export default function CameraScreen() {
     stopFlag,
     webRecorderRef,
     audioRecorderRef,
+    nativeAudioRecorderRef,
     beginRecording,
     stopRecording,
   } = useRecording({
@@ -179,6 +187,9 @@ export default function CameraScreen() {
     queueAudioMode,
     monitorRoute,
     audioOnly,
+    masterDuration,
+    workflowMode: setConfig.workflowMode,
+    getRecordingBoundaryOffset,
   });
 
   // ── Phase flags ───────────────────────────────────────────────────────
@@ -199,14 +210,16 @@ export default function CameraScreen() {
     subscribePlayback,
     beginRecording,
     cameraReady,
+    audioOnly,
     reducedMotion,
     extendDisarmTimer,
   });
 
   // Metronome (deliberation 14) — audible click during the count-in and
   // while recording, monitor-only routing. Device-global (deliberation 17).
+  // Disabled in freeplay mode while recording isolated individual takes.
   useMetronome({
-    active: metronomeOn && (isArmed || isRecording),
+    active: metronomeOn && !isFreeplay && (isArmed || isRecording),
     masterDuration,
     beatsPerLoop,
     getPlaybackPosition,
@@ -223,50 +236,85 @@ export default function CameraScreen() {
   const [showExport, setShowExport] = useState(false);
   const [showSlots, setShowSlots] = useState(false);
   const [showBeats, setShowBeats] = useState(false);
+  const [showMixer, setShowMixer] = useState(false);
   const [monitorSheetOpen, setMonitorSheetOpen] = useState(false);
   const [browseExpanded, setBrowseExpanded] = useState(false);
 
-  // ── Live envelope — opens on the newest loop the moment a take lands ────
+  // ── Focused layer & live envelope — opens on newest loop the moment a take lands ──
+  const [focusedLoopId, setFocusedLoopId] = useState<string | null>(null);
   const [envelopeLoopId, setEnvelopeLoopId] = useState<string | null>(null);
   // Take nonce — bumped every time a take lands so the whole VideoStack
   // re-kickoffs together from the restarted master epoch (restart-together).
   const [takeNonce, setTakeNonce] = useState(0);
   const prevLoopsLen = useRef(0);
   useEffect(() => {
+    if (soloedId !== null) setSoloedId(null);
+  }, [soloedId, setSoloedId]);
+  useEffect(() => {
     if (loops.length > prevLoopsLen.current && loops.length > 0) {
-      setEnvelopeLoopId(loops[loops.length - 1].id);
+      const newestId = loops[loops.length - 1].id;
+      setFocusedLoopId(newestId);
+      if (!isFreeplay) {
+        setEnvelopeLoopId(newestId);
+      } else {
+        setEnvelopeLoopId(null);
+      }
       setTakeNonce((n) => n + 1);
+    } else if (loops.length === 0) {
+      setFocusedLoopId(null);
+      setEnvelopeLoopId(null);
+    } else if (focusedLoopId === null || !loops.some((l) => l.id === focusedLoopId)) {
+      const fallbackId = loops[loops.length - 1].id;
+      setFocusedLoopId(fallbackId);
+      if (envelopeLoopId && !loops.some((l) => l.id === envelopeLoopId)) {
+        setEnvelopeLoopId(null);
+      }
     }
     prevLoopsLen.current = loops.length;
-  }, [loops]);
+  }, [loops, isFreeplay, focusedLoopId, envelopeLoopId]);
   const envelopeLoop = envelopeLoopId ? loops.find((l) => l.id === envelopeLoopId) ?? null : null;
 
-  // BPM is derived from the master loop — strictly read-only.
+  // BPM is derived from the master loop (or pre-set targetBpm before Layer 1).
   const bpm = masterDuration
     ? Math.round((beatsPerLoop * 60_000) / masterDuration)
-    : null;
+    : setConfig.targetBpm ?? null;
 
   const { storageLow, storageText } = useStorageMonitor();
 
-  // Unmount cleanup — stop any active recording.
+  // Unmount cleanup — strictly unmount-only via refs so React Compiler or
+  // context identity churn can NEVER dispose an active recorder mid-take!
+  const stopAndMeasureRef = useRef(stopAndMeasure);
+  stopAndMeasureRef.current = stopAndMeasure;
+  const disarmRecordingRef = useRef(disarmRecording);
+  disarmRecordingRef.current = disarmRecording;
   useEffect(() => {
     return () => {
       if (recordingActive.current) {
         if (Platform.OS === "web") {
-          // Dispose whichever web recorder is live.
           webRecorderRef.current?.dispose();
           webRecorderRef.current = null;
           audioRecorderRef.current?.dispose();
           audioRecorderRef.current = null;
         } else {
+          if (nativeAudioRecorderRef.current) {
+            if (nativeAudioRecorderRef.current.maxTimer) {
+              clearTimeout(nativeAudioRecorderRef.current.maxTimer);
+            }
+            Promise.resolve(nativeAudioRecorderRef.current.recorder.stop()).catch(() => {});
+            nativeAudioRecorderRef.current = null;
+          }
           Promise.resolve(cameraRef.current?.stopRecording()).catch(() => {});
         }
-        stopAndMeasure();
+        stopAndMeasureRef.current();
         recordingActive.current = false;
-        disarmRecording();
+        disarmRecordingRef.current();
+      }
+      if (Platform.OS === "web") {
+        releaseWarmAudioInput();
       }
     };
-  }, [stopAndMeasure, disarmRecording]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleExit = useExitGuard({
     phase,
@@ -304,11 +352,21 @@ export default function CameraScreen() {
     }
     if (loops.length >= maxLoops) { Alert.alert("Max Loops", `Up to ${maxLoops} layers.`); return; }
 
-    // If master tempo is set, arm and count-in to the next loop boundary —
-    // playback keeps running the whole time (quantized overdub).
-    if (masterDuration) {
+    // Guided mode: if master tempo is set, schedule recording at the next bar
+    // boundary while keeping BPM & playback rolling seamlessly. If targetBpm was
+    // chosen before Layer 1, seed masterDuration and give a 4-beat pre-roll count-in!
+    // Freeplay mode: record each layer individually on demand without waiting
+    // for a bar boundary, then trim with full play/pause control.
+    if (masterDuration && !isFreeplay) {
       armForNextTake();
+    } else if (!masterDuration && !isFreeplay && setConfig.targetBpm && setConfig.targetBpm > 0) {
+      setEnvelopeLoopId(null);
+      const seedMs = Math.round((beatsPerLoop * 60_000) / setConfig.targetBpm);
+      if (armRecording(seedMs)) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      }
     } else {
+      setEnvelopeLoopId(null);
       await beginRecording();
     }
   };
@@ -338,15 +396,17 @@ export default function CameraScreen() {
   );
 
   const handleBrowserConfirm = useCallback(
-    (ms: number) => {
-      confirmBracket(ms);
+    (ms: number, vol?: number) => {
+      confirmBracket(ms, vol);
     },
     [confirmBracket]
   );
 
-  const loopsPlaying = isRecording || isArmed || isBrowsing || isTrimming
-    ? true
-    : isGlobalPlaying && (isPlaying || isFinalized);
+  const loopsPlaying = isFreeplay
+    ? isGlobalPlaying && (isPlaying || isFinalized)
+    : isRecording || isArmed || isBrowsing || isTrimming
+      ? true
+      : isGlobalPlaying && (isPlaying || isFinalized);
 
   // Stack reveal fade — committed layers fade out under the live stage
   // while armed/recording and fade back in on stop, so each successive
@@ -386,13 +446,16 @@ export default function CameraScreen() {
     setSaveSheetOpen(false);
   }, [saveCurrentToSessions, finalizeProject]);
 
-  // Trim — (re)open the time envelope on the newest loop for precise edits.
+  // Trim — (re)open the time envelope on the currently focused loop for precise edits.
   const handleTrimPress = useCallback(() => {
     if (loops.length === 0) return;
-    const newestId = loops[loops.length - 1].id;
+    const targetId =
+      (focusedLoopId && loops.some((l) => l.id === focusedLoopId) ? focusedLoopId : null) ??
+      loops[loops.length - 1].id;
     Haptics.selectionAsync().catch(() => {});
-    setEnvelopeLoopId((prev) => (prev === newestId ? null : newestId));
-  }, [loops]);
+    setFocusedLoopId(targetId);
+    setEnvelopeLoopId((prev) => (prev === targetId ? null : targetId));
+  }, [loops, focusedLoopId]);
 
   const showCamera = isRecording || isArmed || loops.length === 0 || isPlaying;
   const showStack = loops.length > 0;
@@ -425,46 +488,48 @@ export default function CameraScreen() {
     handleRecordPress();
   };
 
-  const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
   const { width: screenW, height: screenH } = useWindowDimensions();
+  const topPad = Platform.OS === "web" ? Math.min(67, Math.max(18, Math.round(screenH * 0.06))) : insets.top;
+  const bottomPad = Platform.OS === "web" ? Math.min(34, Math.max(10, Math.round(screenH * 0.03))) : insets.bottom;
   // The camera frame is a rectangle whose TOP reaches just below the title.
   // Its BOTTOM stays where the original square's bottom sat — the space
   // underneath belongs to the layered timelines.
-  const stageW = screenW - 24 - 128 - 20;
-  const stageH = screenH - (topPad + 56) - (bottomPad + 204);
+  const stageW = Math.max(120, screenW - 24 - 128 - 20);
+  const stageH = Math.max(120, screenH - (topPad + 56) - (bottomPad + 204));
   const frameBottomMargin = Math.max(0, (stageH - stageW) / 2);
 
-  if (!cameraPermission) {
-    return (
-      <View style={[perm.box, { backgroundColor: colors.background }]}>
-        <Text style={[perm.text, { fontFamily: font.thin, color: colors.foreground }]}>
-          Checking permissions...
-        </Text>
-      </View>
-    );
-  }
-  if (!cameraPermission.granted) {
-    return (
-      <View style={[perm.box, { backgroundColor: colors.background, paddingTop: topPad + 16 }]}>
-        <Ionicons name="camera-outline" size={44} color={colors.mutedForeground} />
-        <Text style={[perm.title, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
-          camera access needed
-        </Text>
-        <Text style={[perm.body, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-          Looplayer needs camera and microphone access to record your loops.
-        </Text>
-        <TouchableOpacity
-          style={[perm.btn, { backgroundColor: colors.primary }]}
-          accessibilityRole="button"
-          onPress={async () => { await requestCameraPermission(); await requestMicPermission(); }}
-        >
-          <Text style={[perm.btnTxt, { fontFamily: font.thin, color: colors.primaryForeground }]}>
-            grant access
+  if (!audioOnly) {
+    if (!cameraPermission) {
+      return (
+        <View style={[perm.box, { backgroundColor: colors.background }]}>
+          <Text style={[perm.text, { fontFamily: font.thin, color: colors.foreground }]}>
+            Checking permissions...
           </Text>
-        </TouchableOpacity>
-      </View>
-    );
+        </View>
+      );
+    }
+    if (!cameraPermission.granted) {
+      return (
+        <View style={[perm.box, { backgroundColor: colors.background, paddingTop: topPad + 16 }]}>
+          <Ionicons name="camera-outline" size={44} color={colors.mutedForeground} />
+          <Text style={[perm.title, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
+            camera access needed
+          </Text>
+          <Text style={[perm.body, { fontFamily: font.thin, color: colors.mutedForeground }]}>
+            Looplayer needs camera and microphone access to record your video loops.
+          </Text>
+          <TouchableOpacity
+            style={[perm.btn, { backgroundColor: colors.primary }]}
+            accessibilityRole="button"
+            onPress={async () => { await requestCameraPermission(); await requestMicPermission(); }}
+          >
+            <Text style={[perm.btnTxt, { fontFamily: font.thin, color: colors.primaryForeground }]}>
+              grant access
+            </Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
   }
 
   return (
@@ -489,12 +554,13 @@ export default function CameraScreen() {
             loops={loops}
             isPlaying={loopsPlaying}
             volume={monitorVolume}
-            soloedId={soloedId}
+            soloedId={null}
             pendingUri={pendingLoop?.uri ?? null}
             pendingTrim={pendingLoop && masterDuration ? [0, Math.min(pendingLoop.duration, masterDuration)] : null}
             masterPositionMs={getPlaybackPosition() ?? undefined}
             masterDuration={masterDuration}
             syncKey={takeNonce}
+            audioOnly={audioOnly}
           />
         </Animated.View>
       )}
@@ -508,8 +574,8 @@ export default function CameraScreen() {
             StyleSheet.absoluteFill,
             {
               backgroundColor: envelopeLoop
-                ? "rgba(4,10,22,0.5)"
-                : "rgba(4,10,22,0.32)",
+                ? "rgba(7,9,13,0.56)"
+                : "rgba(7,9,13,0.36)",
               zIndex: 3,
             },
           ]}
@@ -519,6 +585,10 @@ export default function CameraScreen() {
 
       <CameraStage
         showCamera={showCamera}
+        audioOnly={audioOnly}
+        workflowMode={setConfig.workflowMode}
+        armRemainingFrac={armRemainingFrac}
+        loopsLength={loops.length}
         topPad={topPad}
         bottomPad={bottomPad}
         frameBottomMargin={frameBottomMargin}
@@ -546,6 +616,8 @@ export default function CameraScreen() {
         bpm={bpm}
         metronomeOn={metronomeOn}
         onToggleMetronome={() => setMetronomeOn(!metronomeOn)}
+        subscribePlayback={subscribePlayback}
+        getPlaybackPosition={getPlaybackPosition}
       />
       {/* Armed overlay — yellow glow */}
       {isArmed && masterDuration && (
@@ -554,7 +626,7 @@ export default function CameraScreen() {
             StyleSheet.absoluteFill,
             {
               zIndex: 19,
-              backgroundColor: "rgba(226, 198, 68, 0.06)",
+              backgroundColor: "rgba(198, 186, 56, 0.08)",
               borderWidth: 2,
               borderColor: colors.armedYellow,
               margin: 40,
@@ -598,38 +670,75 @@ export default function CameraScreen() {
         bpm={bpm}
         showSave={showSave}
         onSave={handleSaveToMenu}
+        canUndo={canUndo}
+        undoLabel={undoLabel}
+        onUndo={undoLastAction}
+        audioOnly={audioOnly}
+        workflowMode={setConfig.workflowMode}
       />
 
-      {/* BOTTOM CARD (z:22) — the single vertical column */}
+      {/* BOTTOM CARD (z:22) — machined dark-metal blue-glow faceplate */}
       <View
         style={[
           styles.card,
           {
-            backgroundColor: "rgba(4,10,20,0.9)",
+            backgroundColor: METAL.metal3,
             paddingBottom: bottomPad + 16,
-            borderTopColor: colors.border,
+            maxHeight: screenH - (topPad + 58),
+            borderTopColor: METAL.border,
             zIndex: 22,
           },
         ]}
       >
-        {/* Top-edge inner highlight — the glass sandwich's lit rim */}
+        <LinearGradient
+          colors={[METAL.metal0, METAL.metal1, METAL.metal2, METAL.metal3]}
+          locations={[0, 0.11, 0.36, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+        <LinearGradient
+          colors={[METAL.cobaltWashTop, METAL.cobaltWashClear]}
+          locations={[0, 0.42]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+        {/* Top-edge bone bevel + machined corner screws */}
         <View style={styles.glassHighlight} pointerEvents="none" />
-        <View style={[styles.handle, { backgroundColor: colors.muted }]} />
+        <FourScrews inset={12} topOnly />
+        <View style={[styles.handle, { backgroundColor: colors.line }]} />
 
+        <ScrollView
+          testID="bottom-deck-scroll"
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: screenH < 680 ? 7 : 10, paddingBottom: 2 }}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
         {/* Stacked tracks — root loop anchored at the bottom */}
         {loops.length > 0 && !isTrimming && !isBrowsing && (
           <StackedTimeline
             loops={loops}
             masterDuration={masterDuration}
             beatsPerLoop={beatsPerLoop}
-            soloedId={soloedId}
-            onEditLoop={(id) => { setShowExport(false); startEditLoop(id); }}
+            focusedLoopId={focusedLoopId}
+            onFocusLoop={(id) => {
+              setFocusedLoopId(id);
+              if (envelopeLoopId) setEnvelopeLoopId(id);
+            }}
+            onEditLoop={(id) => {
+              setFocusedLoopId(id);
+              setShowExport(false);
+              startEditLoop(id);
+            }}
             onToggleMute={(id) => {
               const loop = loops.find(l => l.id === id);
               if (loop) updateLoopTrack(id, { muted: !loop.muted });
             }}
-            onToggleSolo={(id) => setSoloedId(soloedId === id ? null : id)}
-            onRemoveLoop={isFinalized ? () => {} : removeLoop}
+            onRemoveLoop={isFinalized ? undefined : removeLoop}
             onBracketChange={(id, bracketStartMs) => {
               const md = masterDuration ?? 0;
               updateLoopTrack(id, {
@@ -638,7 +747,7 @@ export default function CameraScreen() {
                 endTrim: bracketStartMs + md,
               });
             }}
-            onAuditionSolo={(id) => setSoloedId(id)}
+            maxVisibleRows={screenH < 620 ? 1 : envelopeLoop ? 2 : 3}
           />
         )}
 
@@ -648,8 +757,8 @@ export default function CameraScreen() {
           <GhostEnvelope />
         )}
 
-        {/* Envelope dock — provisional commit surface during browsing */}
-        {isBrowsing && pendingLoop && masterDuration !== null && (
+        {/* Envelope dock — provisional commit surface during guided browsing */}
+        {!isFreeplay && isBrowsing && pendingLoop && masterDuration !== null && (
           <EnvelopeDock
             onExpand={() => setBrowseExpanded(true)}
             auditionActive={!browseExpanded}
@@ -686,6 +795,7 @@ export default function CameraScreen() {
             onMoveUp={() => moveLoop(envelopeLoop.id, -1)}
             onMoveDown={() => moveLoop(envelopeLoop.id, 1)}
             onDuplicate={() => duplicateLoop(envelopeLoop.id)}
+            onDelete={isFinalized ? undefined : () => removeLoop(envelopeLoop.id)}
           />
         )}
 
@@ -695,9 +805,13 @@ export default function CameraScreen() {
             testID="status-line"
             style={[styles.statusLine, { fontFamily: font.thin, color: colors.mutedForeground }]}
           >
-            {isRecording && `recording ${formatDuration(recordingDuration)} — tap stop to drop the loop`}
-            {isArmed && `recording starts in ${Math.max(1, Math.ceil(armRemainingFrac * beatsPerLoop))} beat${Math.ceil(armRemainingFrac * beatsPerLoop) === 1 ? "" : "s"} — tap to cancel`}
-            {!isRecording && !isArmed && loops.length === 0 && "tap record to begin your first loop"}
+            {isRecording && `recording ${formatDuration(recordingDuration)} — tap stop to ${isFreeplay ? "trim clip" : "drop the loop"}`}
+            {isArmed && `recording scheduled at next bar (${Math.max(1, Math.ceil(armRemainingFrac * beatsPerLoop))} beat${Math.ceil(armRemainingFrac * beatsPerLoop) === 1 ? "" : "s"}) — tap to cancel`}
+            {!isRecording && !isArmed && loops.length === 0 && (isFreeplay
+              ? "freeplay · tap record to capture layer 1, then trim"
+              : setConfig.targetBpm
+                ? `${setConfig.targetBpm} bpm count-in ready · tap record for 1-bar pre-roll`
+                : "tap record to begin your first loop")}
             {!isRecording && !isArmed && envelopeLoop && (envelopeLoop.layerIndex === 0
               ? (isMasterLocked
                   ? "master locked · drag to place window"
@@ -705,7 +819,7 @@ export default function CameraScreen() {
               : "your take is in the loop — drag the envelope to place it")}
             {!isRecording && !isArmed && !envelopeLoop && isFinalized && "composition saved · tap a track to re-trim"}
             {!isRecording && !isArmed && !envelopeLoop && !isFinalized && loops.length > 0
-              && `${loops.length}/${maxLoops} layers · ${bpm ?? "—"} bpm · record for layer ${loops.length + 1}`}
+              && `${loops.length}/${maxLoops} layers · ${bpm ?? "—"} bpm · ${isFreeplay ? "freeplay" : "guided"} · ${loops.length >= maxLoops ? "stack full · tap save" : `record layer ${loops.length + 1}`}`}
           </Text>
         </View>
 
@@ -727,15 +841,29 @@ export default function CameraScreen() {
           <View style={styles.sideCell} />
           <View style={[styles.sideCell, styles.cellRight]}>
             {showTrim && (
-              <TouchableOpacity
-                testID="trim-btn"
-                onPress={handleTrimPress}
-                style={[styles.iconBtn, { borderColor: colors.border }]}
-                accessibilityRole="button"
-                accessibilityLabel="Open trim envelope"
-              >
-                <Ionicons name="cut-outline" size={18} color={colors.foreground} />
-              </TouchableOpacity>
+              <View style={styles.rightCluster}>
+                <TouchableOpacity
+                  testID="mixer-btn"
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setShowMixer(true);
+                  }}
+                  style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open rotary mixer console"
+                >
+                  <Ionicons name="options-outline" size={18} color={BLUE} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  testID="trim-btn"
+                  onPress={handleTrimPress}
+                  style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open trim envelope"
+                >
+                  <Ionicons name="cut-outline" size={18} color={colors.foreground} />
+                </TouchableOpacity>
+              </View>
             )}
           </View>
         </View>
@@ -766,7 +894,7 @@ export default function CameraScreen() {
               <TouchableOpacity
                 testID="save-menu-btn"
                 onPress={handleSaveToMenu}
-                style={[styles.iconBtn, { borderColor: colors.border }]}
+                style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
                 accessibilityRole="button"
                 accessibilityLabel="Save project"
               >
@@ -788,6 +916,8 @@ export default function CameraScreen() {
                 finalizeProject();
                 // FINALIZE restarts the clock from 0 — re-anchor the stack.
                 setTakeNonce((n) => n + 1);
+              } else if (isFreeplay) {
+                void handleStartRecording();
               } else {
                 armForNextTake();
               }
@@ -795,13 +925,22 @@ export default function CameraScreen() {
             style={[
               styles.saveBtn,
               {
-                backgroundColor: isFinalized ? "transparent" : colors.primary,
-                borderColor: colors.primary,
+                backgroundColor: isFinalized ? "transparent" : BLUE_DEEP,
+                borderColor: BLUE,
+                overflow: "hidden",
               },
             ]}
             accessibilityRole="button"
             accessibilityLabel={loops.length >= maxLoops ? "Save project" : "Next layer"}
           >
+            {!isFinalized && (
+              <LinearGradient
+                colors={[BLUE_DEEP, BLUE]}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFill}
+              />
+            )}
             <Ionicons
               name={
                 isFinalized
@@ -811,14 +950,14 @@ export default function CameraScreen() {
                     : "arrow-forward"
               }
               size={16}
-              color={isFinalized ? colors.primary : colors.primaryForeground}
+              color={isFinalized ? BLUE : ON_TEXT}
             />
             <Text
               style={[
                 styles.saveTxt,
                 {
                   fontFamily: font.thin,
-                  color: isFinalized ? colors.primary : colors.primaryForeground,
+                  color: isFinalized ? BLUE : ON_TEXT,
                 },
               ]}
             >
@@ -830,6 +969,7 @@ export default function CameraScreen() {
             </Text>
           </TouchableOpacity>
         )}
+        </ScrollView>
 
         {/* Status line moved ABOVE the record button (statusBlock) */}
       </View>
@@ -842,13 +982,14 @@ export default function CameraScreen() {
         onRequestClose={discardPending}
       >
         <View style={[styles.sheet, { backgroundColor: colors.background }]}>
-          <SheetHeader title="set loop length" subtitle="This length becomes the master tempo" onClose={discardPending} />
+          <SheetHeader title="set loop length" subtitle="this length becomes the master tempo" onClose={discardPending} />
           {pendingLoop && (
             <TrimEditor
               uri={pendingLoop.uri}
               duration={pendingLoop.duration}
               waveformData={pendingLoop.waveformData}
               detectedBpm={pendingLoop.detectedBpm}
+              audioOnly={audioOnly}
               onConfirm={handleConfirmLoop}
               onDiscard={discardPending}
             />
@@ -857,13 +998,29 @@ export default function CameraScreen() {
       </Modal>
 
       <Modal
-        visible={browseExpanded && isBrowsing && !!pendingLoop}
+        visible={(isFreeplay || browseExpanded) && isBrowsing && !!pendingLoop}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setBrowseExpanded(false)}
+        onRequestClose={() => {
+          if (isFreeplay) {
+            discardPending();
+          } else {
+            setBrowseExpanded(false);
+          }
+        }}
       >
         <View style={[styles.sheet, { backgroundColor: colors.background }]}>
-          <SheetHeader title="choose your section" subtitle={`Layer ${loops.length + 1} of ${maxLoops}`} onClose={() => setBrowseExpanded(false)} />
+          <SheetHeader
+            title="trim & place layer"
+            subtitle={`layer ${loops.length + 1} of ${maxLoops}`}
+            onClose={() => {
+              if (isFreeplay) {
+                discardPending();
+              } else {
+                setBrowseExpanded(false);
+              }
+            }}
+          />
           {pendingLoop && masterDuration !== null && (
             <TimelineBrowser
               uri={pendingLoop.uri}
@@ -874,9 +1031,10 @@ export default function CameraScreen() {
               bracketStartMs={pendingBracketMs}
               onBracketChange={setPendingBracket}
               beatsPerLoop={beatsPerLoop}
-              syncWithClock
-              confirmLabel="record next loop"
-              onConfirm={(ms) => handleBrowserConfirm(ms)}
+              syncWithClock={!isFreeplay}
+              audioOnly={audioOnly}
+              confirmLabel={isFreeplay ? "add layer to mix" : "record next loop"}
+              onConfirm={(ms, vol) => handleBrowserConfirm(ms, vol)}
               onDiscard={discardPending}
             />
           )}
@@ -892,7 +1050,7 @@ export default function CameraScreen() {
         <View style={[styles.sheet, { backgroundColor: colors.background }]}>
           <SheetHeader
             title={`re-edit layer ${editingLoop ? editingLoop.layerIndex + 1 : ""}`}
-            subtitle="Slide the bracket to a new section"
+            subtitle="slide the bracket to a new section"
             onClose={cancelEditLoop}
           />
           {editingLoop && masterDuration !== null && (
@@ -904,7 +1062,8 @@ export default function CameraScreen() {
               loopNumber={editingLoop.layerIndex + 1}
               initialBracketStartMs={editingLoop.bracketStartMs}
               beatsPerLoop={beatsPerLoop}
-              confirmLabel="Save Changes"
+              audioOnly={audioOnly}
+              confirmLabel="save changes"
               volume={editingLoop.volume}
               onVolumeChange={(v) => updateLoopTrack(editingLoop.id, { volume: v })}
               onConfirm={(ms) => confirmEditBracket(editingLoop.id, ms)}
@@ -941,6 +1100,15 @@ export default function CameraScreen() {
         onClose={() => setShowBeats(false)}
       />
 
+      <BlueGlowMixerModal
+        visible={showMixer}
+        loops={loops}
+        monitorVolume={monitorVolume}
+        onMonitorVolumeChange={setMonitorVolumePersist}
+        onUpdateLoop={(id, patch) => updateLoopTrack(id, patch)}
+        onClose={() => setShowMixer(false)}
+      />
+
       <MonitorSheet
         visible={monitorSheetOpen}
         onClose={() => setMonitorSheetOpen(false)}
@@ -951,6 +1119,11 @@ export default function CameraScreen() {
         route={monitorRoute}
         onRouteChange={setMonitorRoutePersist}
         isRecording={isRecording}
+        latencyOffsetMs={latencyOffsetMs}
+        onLatencyOffsetChange={setLatencyOffsetMs}
+        lastLatencyCheck={lastLatencyCheck}
+        isCheckingLatency={isCheckingLatency}
+        onRunLatencyCheck={runLatencyCheck}
       />
 
       <ToastHUD
@@ -974,22 +1147,23 @@ const styles = StyleSheet.create({
 
   card: {
     position: "absolute", bottom: 0, left: 0, right: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    overflow: "hidden",
+    paddingTop: 10,
     gap: 10,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.10,
-    shadowRadius: 20,
-    elevation: 12,
+    shadowColor: "#07090d",
+    shadowOffset: { width: 0, height: -8 },
+    shadowOpacity: 0.65,
+    shadowRadius: 24,
+    elevation: 14,
   },
   glassHighlight: {
-    position: "absolute", top: 0, left: 0, right: 0, height: 2,
-    backgroundColor: "rgba(255,255,255,0.10)",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    position: "absolute", top: 0, left: 0, right: 0, height: 1,
+    backgroundColor: METAL.boneHighlight,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
   },
   handle: { width: 36, height: 3, borderRadius: 2, alignSelf: "center" },
 
@@ -1006,6 +1180,7 @@ const styles = StyleSheet.create({
   cellLeft: { alignItems: "flex-start" },
   cellRight: { alignItems: "flex-end" },
   leftCluster: { flexDirection: "row", alignItems: "center", gap: 14 },
+  rightCluster: { flexDirection: "row", alignItems: "center", gap: 10 },
 
   iconBtn: {
     width: 42, height: 42, borderRadius: 21, borderWidth: 1,

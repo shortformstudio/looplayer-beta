@@ -17,6 +17,7 @@ export function defaultBracketMs(
   duration: number,
   masterDuration: number
 ): number {
+  if (!Number.isFinite(duration) || !Number.isFinite(masterDuration)) return 0;
   if (duration <= 0 || masterDuration <= 0) return 0;
   return Math.max(0, duration - masterDuration);
 }
@@ -31,6 +32,14 @@ export function nudgeBracket(
   cfg: BracketConfig
 ): number {
   const { duration, masterDuration, beatsPerLoop } = cfg;
+  if (
+    !Number.isFinite(duration) ||
+    !Number.isFinite(masterDuration) ||
+    !Number.isFinite(beatsPerLoop) ||
+    !Number.isFinite(currentMs)
+  ) {
+    return 0;
+  }
   if (duration <= 0 || masterDuration <= 0 || beatsPerLoop <= 0) return 0;
   const beat = masterDuration / beatsPerLoop;
   const max = Math.max(0, duration - masterDuration);
@@ -45,6 +54,13 @@ export function loopPositionLabel(
   masterDuration: number,
   beatsPerLoop: number
 ): string {
+  if (
+    !Number.isFinite(recordingMs) ||
+    !Number.isFinite(masterDuration) ||
+    !Number.isFinite(beatsPerLoop)
+  ) {
+    return "";
+  }
   if (masterDuration <= 0 || beatsPerLoop <= 0) return "";
   const loops = Math.floor(recordingMs / masterDuration);
   const beat = Math.floor((recordingMs % masterDuration) / beatMs(masterDuration, beatsPerLoop));
@@ -58,7 +74,8 @@ export function beatMs(masterDuration: number, beatsPerLoop: number): number {
 
 /** mm:ss, minutes zero-padded (timers, status lines). */
 export function formatDuration(ms: number): string {
-  const s = Math.floor(ms / 1000);
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  const s = Math.floor(safe / 1000);
   const min = Math.floor(s / 60)
     .toString()
     .padStart(2, "0");
@@ -68,20 +85,23 @@ export function formatDuration(ms: number): string {
 
 /** Whole seconds with unit — window lengths, clip labels. */
 export function formatTime(ms: number): string {
-  return `${Math.round(ms / 1000)}s`;
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  return `${Math.round(safe / 1000)}s`;
 }
 
 /** One-decimal seconds with unit — envelope loop readout. */
 export function formatMs(ms: number): string {
-  return (ms / 1000).toFixed(1) + "s";
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  return (safe / 1000).toFixed(1) + "s";
 }
 
 /** m:ss.t — precise envelope start/end cells. */
 export function formatTimecode(ms: number): string {
-  const s = Math.floor(ms / 1000);
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  const s = Math.floor(safe / 1000);
   const min = Math.floor(s / 60);
   const sec = s % 60;
-  const frac = Math.floor((ms % 1000) / 100);
+  const frac = Math.floor((safe % 1000) / 100);
   return `${min}:${sec.toString().padStart(2, "0")}.${frac}`;
 }
 
@@ -118,11 +138,13 @@ export function clampTrimBounds(
   end: number
 ): { start: number; end: number } {
   if (!Number.isFinite(duration) || duration <= 0) {
-    return { start: 0, end: 0 };
+    return { start: 0, end: MIN_LOOP_MS };
   }
   const safeDur = Math.max(MIN_LOOP_MS, duration);
-  const clampedStart = Math.max(0, Math.min(start, safeDur - MIN_LOOP_MS));
-  const clampedEnd = Math.max(clampedStart + MIN_LOOP_MS, Math.min(end, safeDur));
+  const safeStart = Number.isFinite(start) ? start : 0;
+  const safeEnd = Number.isFinite(end) ? end : safeDur;
+  const clampedStart = Math.max(0, Math.min(safeStart, safeDur - MIN_LOOP_MS));
+  const clampedEnd = Math.max(clampedStart + MIN_LOOP_MS, Math.min(safeEnd, safeDur));
   return { start: clampedStart, end: clampedEnd };
 }
 

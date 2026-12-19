@@ -65,8 +65,8 @@ export default function ToastHUD({
         style={[
           styles.bubble,
           {
-            backgroundColor: "rgba(10, 13, 20, 0.88)",
-            borderColor: colors.border,
+          backgroundColor: "#07090d",
+          borderColor: colors.line,
           },
           animStyle,
         ]}
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     maxWidth: "85%",
-    shadowColor: "#000",
+    shadowColor: "#07090d",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 10,

@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useCallback, useContext, useRef } from "react";
+import React, { createContext, useCallback, useContext, useMemo, useRef } from "react";
 import { Platform } from "react-native";
-import type { Loop, PendingLoop, SavedSession } from "@/lib/loopTypes";
+import type { Loop, PendingLoop, SavedSession, SetConfig } from "@/lib/loopTypes";
 import { saveMedia, opfsUsage } from "@/utils/webMediaStore";
 
 const STORAGE_KEY = "looplayer_loops_v3";
@@ -14,6 +14,8 @@ const STORAGE_KEY_SESSION_ID = "looplayer_session_id";
 const STORAGE_KEY_PENDING = "looplayer_pending_loop";
 const STORAGE_KEY_MONITOR_ROUTE = "looplayer_monitor_route";
 const STORAGE_KEY_MONITOR_VOLUME = "looplayer_monitor_volume";
+const STORAGE_KEY_SET_CONFIG = "looplayer_set_config";
+const STORAGE_KEY_LATENCY_MS = "looplayer_latency_ms";
 
 interface RawPersistedData {
   rawLoops: string | null;
@@ -24,6 +26,8 @@ interface RawPersistedData {
   rawSessions: string | null;
   rawSessionId: string | null;
   rawPending: string | null;
+  rawSetConfig: string | null;
+  rawLatencyMs: string | null;
 }
 
 interface LoopPersistenceContextType {
@@ -41,6 +45,8 @@ interface LoopPersistenceContextType {
   saveMonitorRoute: (route: string) => void;
   saveMonitorVolume: (v: number) => void;
   loadMonitorPrefs: () => Promise<{ route: string | null; volume: number | null }>;
+  saveSetConfig: (cfg: SetConfig) => void;
+  saveLatencyOffsetMs: (ms: number) => void;
   flushPersist: () => void;
   persistLoops: (loops: Loop[]) => void;
 }
@@ -52,7 +58,7 @@ export function LoopPersistenceProvider({ children }: { children: React.ReactNod
   const loopsRef = useRef<Loop[]>([]);
 
   const loadAll = useCallback(async (): Promise<RawPersistedData> => {
-    const [rawLoops, rawMaster, rawMonitor, rawMetronome, rawBeats, rawSessions, rawSessionId, rawPending] =
+    const [rawLoops, rawMaster, rawMonitor, rawMetronome, rawBeats, rawSessions, rawSessionId, rawPending, rawSetConfig, rawLatencyMs] =
       await Promise.all([
         AsyncStorage.getItem(STORAGE_KEY),
         AsyncStorage.getItem(STORAGE_KEY_MASTER),
@@ -62,8 +68,10 @@ export function LoopPersistenceProvider({ children }: { children: React.ReactNod
         AsyncStorage.getItem(STORAGE_KEY_SESSIONS),
         AsyncStorage.getItem(STORAGE_KEY_SESSION_ID),
         AsyncStorage.getItem(STORAGE_KEY_PENDING),
+        AsyncStorage.getItem(STORAGE_KEY_SET_CONFIG),
+        AsyncStorage.getItem(STORAGE_KEY_LATENCY_MS),
       ]);
-    return { rawLoops, rawMaster, rawMonitor, rawMetronome, rawBeats, rawSessions, rawSessionId, rawPending };
+    return { rawLoops, rawMaster, rawMonitor, rawMetronome, rawBeats, rawSessions, rawSessionId, rawPending, rawSetConfig, rawLatencyMs };
   }, []);
 
   const saveLoops = useCallback((loops: Loop[]) => {
@@ -140,6 +148,14 @@ export function LoopPersistenceProvider({ children }: { children: React.ReactNod
     }
   }, []);
 
+  const saveSetConfig = useCallback((cfg: SetConfig) => {
+    AsyncStorage.setItem(STORAGE_KEY_SET_CONFIG, JSON.stringify(cfg)).catch(() => {});
+  }, []);
+
+  const saveLatencyOffsetMs = useCallback((ms: number) => {
+    AsyncStorage.setItem(STORAGE_KEY_LATENCY_MS, String(ms)).catch(() => {});
+  }, []);
+
   const persistLoops = useCallback(
     (updated: Loop[]) => {
       loopsRef.current = updated;
@@ -163,24 +179,48 @@ export function LoopPersistenceProvider({ children }: { children: React.ReactNod
     }
   }, [saveLoops]);
 
-  const value: LoopPersistenceContextType = {
-    loadAll,
-    saveLoops,
-    saveMasterDuration,
-    saveMonitor,
-    saveMetronome,
-    saveBeats,
-    savePendingLoop,
-    saveSessions,
-    saveSessionId,
-    clearSessionId,
-    clearMasterAndBeats,
-    saveMonitorRoute,
-    saveMonitorVolume,
-    loadMonitorPrefs,
-    flushPersist,
-    persistLoops,
-  };
+  const value: LoopPersistenceContextType = useMemo(
+    () => ({
+      loadAll,
+      saveLoops,
+      saveMasterDuration,
+      saveMonitor,
+      saveMetronome,
+      saveBeats,
+      savePendingLoop,
+      saveSessions,
+      saveSessionId,
+      clearSessionId,
+      clearMasterAndBeats,
+      saveMonitorRoute,
+      saveMonitorVolume,
+      loadMonitorPrefs,
+      saveSetConfig,
+      saveLatencyOffsetMs,
+      flushPersist,
+      persistLoops,
+    }),
+    [
+      loadAll,
+      saveLoops,
+      saveMasterDuration,
+      saveMonitor,
+      saveMetronome,
+      saveBeats,
+      savePendingLoop,
+      saveSessions,
+      saveSessionId,
+      clearSessionId,
+      clearMasterAndBeats,
+      saveMonitorRoute,
+      saveMonitorVolume,
+      loadMonitorPrefs,
+      saveSetConfig,
+      saveLatencyOffsetMs,
+      flushPersist,
+      persistLoops,
+    ]
+  );
 
   return (
     <LoopPersistenceContext.Provider value={value}>

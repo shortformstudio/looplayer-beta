@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>looplayer studio console — moonpond blue-glow control panel</title>
+<style>
+:root{--blue:#6fb4ce;--blue-deep:#0e3b6e;--ink:#9ec3c7;--slate:#527d7e;--panel:#14171c;--line:rgba(111,180,206,.35)}
+*{box-sizing:border-box}body{margin:0;background:#07090d;color:#9ec3c7;font-family:'Avenir Next','Plus Jakarta Sans',system-ui,sans-serif}
+.shell{max-width:1180px;margin:24px auto;padding:28px;border-radius:18px;position:relative;
+background:linear-gradient(180deg,#3d4445 0%,#232b2e 9%,#141a1d 32%,#10141a 100%),linear-gradient(180deg,rgba(14,59,110,.28),rgba(14,59,110,0) 40%);
+border:1px solid #333842;box-shadow:inset 0 1px 0 rgba(242,239,233,.14),inset 0 -1px 0 rgba(0,0,0,.7),0 30px 80px rgba(0,0,0,.7)}
+.shell:before{content:"";position:absolute;inset:0;border-radius:18px;pointer-events:none;opacity:.5;
+background:repeating-linear-gradient(90deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px)}
+.screw{position:absolute;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f2efe9,#7a7065 60%,#384344);box-shadow:inset 0 1px 2px rgba(0,0,0,.8)}
+.screw:after{content:"";position:absolute;left:1px;right:1px;top:5px;height:2px;background:#384344;transform:rotate(40deg)}
+.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(111,180,206,.25);padding-bottom:14px;margin-bottom:18px}
+.hd h1{font-weight:100;letter-spacing:.35em;font-size:20px;margin:0;color:#6fb4ce;text-shadow:0 0 18px rgba(111,180,206,.7)}
+.tag{font-size:11px;color:var(--blue);border:1px solid var(--line);padding:6px 10px;border-radius:999px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.core{border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:16px;background:rgba(0,0,0,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.core h2{font-weight:100;font-size:19px;letter-spacing:.32em;color:#6fb4ce;margin:0;text-transform:lowercase;text-align:left;text-shadow:0 0 14px rgba(111,180,206,.9),0 0 34px rgba(111,180,206,.5);font-family:'Avenir Next','Avenir',system-ui,sans-serif}
+.mplogo{display:flex;align-items:center;gap:7px;margin:7px 0 14px;text-align:left;font-weight:100;font-size:11px;letter-spacing:.42em;color:#6fb4ce;text-transform:lowercase;text-shadow:0 0 10px rgba(111,180,206,.8);font-family:'Avenir Next','Avenir',system-ui,sans-serif}
+.mplogo .dot{width:7px;height:7px;border-radius:50%;background:#6fb4ce;box-shadow:0 0 8px #6fb4ce,0 0 18px #0e3b6e}
+.core-top{text-align:left}
+.knobs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.knob{display:flex;flex-direction:column;align-items:center;gap:6px;user-select:none}
+.dial{width:84px;height:84px;border-radius:50%;position:relative;cursor:ns-resize;
+background:radial-gradient(circle at 35% 28%,#384344,#232b2e 55%,#0e1420 78%);
+border:1px solid #46525a;box-shadow:0 4px 10px rgba(0,0,0,.7),inset 0 2px 3px rgba(242,239,233,.25),inset 0 -3px 6px rgba(0,0,0,.8)}
+.dial:focus-visible{outline:1px solid #6fb4ce;outline-offset:3px}
+.dial svg{position:absolute;inset:-7px;transform:rotate(-135deg)}
+.cap{position:absolute;inset:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+background:radial-gradient(circle at 40% 30%,#2c3436,#141a1d 70%);border:1px solid rgba(82,125,126,.4);font-size:10px;color:#9ec3c7;text-shadow:0 0 8px #6fb4ce}
+.needle{position:absolute;left:50%;top:4px;width:3px;height:16px;margin-left:-1.5px;border-radius:2px;background:var(--blue);box-shadow:0 0 10px var(--blue),0 0 22px var(--blue-deep);transform-origin:1.5px 38px}
+.knob label{font-size:10px;letter-spacing:.12em;color:#9ec3c7}
+.knob .sub{font-size:9px;color:#527d7e}
+.meter{height:8px;border-radius:99px;background:#0e3b6e;border:1px solid rgba(255,255,255,.08);overflow:hidden;margin-top:10px}
+.meter i{display:block;height:100%;background:linear-gradient(90deg,#0e3b6e,#6fb4ce);box-shadow:0 0 12px #6fb4ce}
+.rack{margin-top:18px;border:1px dashed rgba(111,180,206,.4);border-radius:12px;padding:12px}
+.rack h3{margin:0 0 8px;font-size:11px;letter-spacing:.2em;color:#6fb4ce;font-weight:400}
+.rack .row{display:grid;grid-template-columns:160px 1fr 70px;gap:8px;align-items:center;font-size:11px;padding:3px 0;color:#9ec3c7}
+.rack input[type=range]{width:100%;accent-color:#6fb4ce}
+.rack .rv{color:#6fb4ce}
+.note{font-size:11px;color:#9ec3c7;margin-top:12px;line-height:1.6}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 6px}
+.preset{font:100 10px/1 'Avenir Next',system-ui,sans-serif;letter-spacing:.22em;text-transform:lowercase;color:#6fb4ce;background:rgba(14,59,110,.25);border:1px solid rgba(111,180,206,.35);border-radius:999px;padding:8px 14px;cursor:pointer;transition:border-color .18s,box-shadow .18s}
+.preset:hover{border-color:#6fb4ce;box-shadow:0 0 14px rgba(111,180,206,.35)}
+.preset.on{background:rgba(111,180,206,.18);color:#cfe6ee;box-shadow:0 0 16px rgba(111,180,206,.45),inset 0 0 10px rgba(111,180,206,.2)}
+@media(prefers-reduced-motion:reduce){*{transition:none}}
+</style></head><body>
+<div class="shell">
+<div class="screw" style="left:10px;top:10px"></div><div class="screw" style="right:10px;top:10px"></div>
+<div class="screw" style="left:10px;bottom:10px"></div><div class="screw" style="right:10px;bottom:10px"></div>
+<div class="hd"><h1>LOOPLAYER STUDIO CONSOLE</h1><span class="tag">BLUE GLOW · HEAVY METALLIC · 5-LAYER MIXER</span></div>
+<div class="presets" id="presets"></div>
+<div class="grid" id="cores"></div>
+<div class="rack"><h3>GENERIC SLIDER VIEW — SAME PARAMS (PLAIN RANGE INPUTS)</h3><div id="rack"></div>
+<p class="note">looplayer 5-layer hardware mixer surface: smokey-blue family #0e3b6e #527d7e #6fb4ce #9ec3c7 on dark slate #384344, 8-chip rotation #0c7c66 #527d7e #9ec3c7 #c6ba38 #7b6926 #d1382c #f2a488 #7a7065, bone #f2efe9 bevel highlights. master full-wide controls hold #6fb4ce; non-masters rotate the ring in declaration order. vertical drag + wheel, 270-degree sweep, shift fine mode, and full rack slider parity.</p></div>
+</div>
+<script>
+const PARAMS=[
+["loop_master","layer 1 master",0,100,100,"%","root groove"],["loop_two","layer 2 gain",0,100,90,"%","overdub two"],
+["loop_three","layer 3 gain",0,100,85,"%","overdub three"],["loop_four","layer 4 gain",0,100,80,"%","overdub four"],
+["loop_five","layer 5 gain",0,100,75,"%","top voice"],["filter_hz","lowpass tone",400,12000,6400,"Hz","cutoff"],
+["delay_ms","echo time",40,720,260,"ms","tap delay"],["feedback","echo repeats",0,85,32,"%","tail"],
+["fx_mix","space mix",0,100,35,"%","wet blend"],["mon_out","monitor level",0,100,80,"%","headphone cue"],
+["metro_lvl","click level",0,100,65,"%","bar pulse"],["master_out","bus ceiling",-18,6,0,"dB","final trim"]];
+const GROUPS=[["LAYER STACK","5-layer loop balance",0,4,"stack the layers"],["TONE + ECHO","layer 5, filter, echo time, repeats",4,8,"shape the phrase"],["SPACE + MONITOR","space mix, monitor cue, click, bus ceiling",8,12,"lock the groove"]];
+const BLUE="#6fb4ce";
+const ROT=["#0c7c66","#527d7e","#9ec3c7","#c6ba38","#7b6926","#d1382c","#f2a488","#7a7065"];
+const MASTERS=new Set(["loop_master","filter_hz","fx_mix"]);
+const KCOL={}; {let i=0; PARAMS.forEach(p=>{KCOL[p[0]]=MASTERS.has(p[0])?BLUE:ROT[i++%ROT.length];});}
+const state={}; PARAMS.forEach(p=>state[p[0]]=p[4]);
+const PRESETS={
+ "guided groove":[100,90,85,80, 75,8800,240,22, 28,80,70,0],
+ "audio pure":[100,95,92,88, 84,11200,180,12, 16,85,55,0.5],
+ "deep pond":[96,84,78,74, 70,2900,360,48, 52,78,40,-1.5]};
+const pbar=document.getElementById('presets');
+Object.keys(PRESETS).forEach(nm=>{
+ const b=document.createElement('button'); b.className='preset'; b.textContent=nm;
+ b.addEventListener('click',()=>applyPreset(nm)); pbar.appendChild(b);
+});
+function applyPreset(nm){
+ const q=PRESETS[nm]; if(!q||q.length!==PARAMS.length) throw new Error('preset vector mismatch '+nm);
+ PARAMS.forEach((p,i)=>setParam(p[0],q[i]));
+ document.querySelectorAll('.preset').forEach(b=>b.classList.toggle('on',b.textContent===nm));
+}
+const cores=document.getElementById('cores'), rack=document.getElementById('rack');
+GROUPS.forEach(([title,desc,a,b,nick])=>{
+ const d=document.createElement('div'); d.className='core'; d.title=title+" — "+desc;
+ d.innerHTML=`<div class="core-top"><h2>${nick}</h2><div class="mplogo"><span class="dot"></span>moonpond</div></div><div class="knobs"></div><div class="meter"><i style="width:40%"></i></div>`;
+ const box=d.querySelector('.knobs');
+ PARAMS.slice(a,b).forEach(p=>{
+  const [id,name,lo,hi,dv,unit,sub]=p;
+  const k=document.createElement('div'); k.className='knob';
+  k.innerHTML=`<label>${name}</label><div class="dial" data-id="${id}" tabindex="0" role="slider" aria-label="${name}" aria-valuemin="${lo}" aria-valuemax="${hi}">
+   <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="none" stroke="#0e3b6e" stroke-width="5"/>
+   <circle class="arc" cx="50" cy="50" r="44" fill="none" stroke-width="5" stroke-linecap="round"/></svg>
+   <div class="cap"><span class="v"></span></div><div class="needle" aria-hidden="true"></div></div><span class="sub">${sub} · ${unit}</span>`;
+  box.appendChild(k);
+  bindKnob(k.querySelector('.dial'),p,d.querySelector('.meter i'));
+ });
+ cores.appendChild(d);
+});
+PARAMS.forEach(p=>{
+ const [id,name,lo,hi,dv,unit]=p;
+ const r=document.createElement('div'); r.className='row';
+ r.innerHTML=`<span>${name}</span><input type="range" min="0" max="1000" value="${(dv-lo)/(hi-lo)*1000}" data-id="${id}" aria-label="${name}"><span class="rv"></span>`;
+ rack.appendChild(r);
+ const s=r.querySelector('input');
+ s.addEventListener('input',()=>{setParam(id,lo+(s.value/1000)*(hi-lo));});
+});
+function fmt(id,v){const p=PARAMS.find(x=>x[0]===id);const u=p[5];return (Math.round(v*100)/100)+u;}
+function setParam(id,v){
+ const p=PARAMS.find(x=>x[0]===id); state[id]=Math.min(p[3],Math.max(p[2],v));
+ document.querySelectorAll(`.dial[data-id="${id}"]`).forEach(d=>paint(d,p,state[id]));
+ document.querySelectorAll(`#rack input[data-id="${id}"]`).forEach(s=>{s.value=(state[id]-p[2])/(p[3]-p[2])*1000;});
+ const rv=document.querySelector(`#rack input[data-id="${id}"]`)?.parentElement.querySelector('.rv');
+ if(rv)rv.textContent=fmt(id,state[id]);
+}
+function paint(d,p,v){
+ const pct=(v-p[2])/(p[3]-p[2]), circ=2*Math.PI*44, frac=pct*0.75, col=KCOL[p[0]];
+ const arc=d.querySelector('.arc'); arc.setAttribute('stroke',col);
+ arc.setAttribute('stroke-dasharray',`${frac*circ} ${circ}`);
+ arc.style.filter=`drop-shadow(0 0 6px ${col})`;
+ d.querySelector('.v').textContent=fmt(p[0],v);
+ const nd=d.querySelector('.needle'); nd.style.background=col;
+ nd.style.boxShadow=`0 0 10px ${col},0 0 22px ${col}`;
+ nd.style.transform=`rotate(${-135+pct*270}deg)`;
+ d.setAttribute('aria-valuenow',v); d.setAttribute('aria-valuetext',fmt(p[0],v));
+ const m=d.closest('.core')?.querySelector('.meter i'); if(m)m.style.width=(8+pct*92)+'%';
+}
+function bindKnob(d,p,bar){
+ let drag=null;
+ const move=e=>{if(!drag)return;const dy=drag.y-e.clientY;const r=p[3]-p[2];const s=r/200*(e.shiftKey?.15:1);
+  setParam(p[0],drag.v+dy*s);};
+ d.addEventListener('mousedown',e=>{drag={y:e.clientY,v:state[p[0]]};});
+ window.addEventListener('mousemove',move); window.addEventListener('mouseup',()=>drag=null);
+ d.addEventListener('wheel',e=>{e.preventDefault();setParam(p[0],state[p[0]]-Math.sign(e.deltaY)*(p[3]-p[2])/100*3);},{passive:false});
+ d.addEventListener('keydown',e=>{const st=(p[3]-p[2])/100;
+  if(e.key==='ArrowUp'||e.key==='ArrowRight'){e.preventDefault();setParam(p[0],state[p[0]]+st);}
+  if(e.key==='ArrowDown'||e.key==='ArrowLeft'){e.preventDefault();setParam(p[0],state[p[0]]-st);}});
+ paint(d,p,state[p[0]]);
+}
+PARAMS.forEach(p=>setParam(p[0],p[4]));
+applyPreset("guided groove");
+</script></body></html>

@@ -30,19 +30,16 @@ import {
  * all-layer rate-trim correction in VideoStack covers that side.
  */
 
-/** Scheduling lead — long enough for a decode-free start, short enough to
- *  stay imperceptible when a transport button is tapped. */
-const VOICE_LEAD_SEC = 0.06;
+/** Scheduling lead — short enough to join on the next audio quantum (~18ms)
+ *  when buffers are pre-primed by analyzeAudio, eliminating post-stop gaps. */
+const VOICE_LEAD_SEC = 0.018;
 
 interface Voice {
   src: AudioBufferSourceNode;
   loopLen: number;
-}
-
-interface MixSnapshot {
-  playing: boolean;
-  masterDuration: number | null;
   spec: string;
+  /** Master epoch mod loopLen that this voice is currently locked to */
+  epochModMs: number;
 }
 
 /** One shared read of the master timeline. */
@@ -56,15 +53,19 @@ export interface TimelineSample {
 
 const buffers = new Map<string, AudioBuffer>();
 const voices = new Map<string, Voice>();
-let lastSnapshot: MixSnapshot | null = null;
 let syncToken = 0;
 
-/** Structural identity — audio-relevant geometry only. Gains ride live and
- *  never belong here: a fader move must not restart a voice. */
-function specOf(loops: Loop[]): string {
-  return loops
-    .map((l) => `${l.id}:${l.startTrim}-${l.endTrim}:${l.fullRecordingUri || l.videoUri}`)
-    .join("|");
+function layerSpecOf(l: Loop): string {
+  return `${Math.round(l.startTrim * 10)}-${Math.round(l.endTrim * 10)}:${l.fullRecordingUri || l.videoUri}`;
+}
+
+/**
+ * Pre-populate the decoded AudioBuffer cache right when recording finishes
+ * (`analyzeAudio`), so `syncWebMix` starts new overdub layers with 0ms decode stall.
+ */
+export function primeMixBuffer(uri: string, buffer: AudioBuffer): void {
+  if (!uri || !buffer) return;
+  buffers.set(uri, buffer);
 }
 
 async function decodeTake(
@@ -148,20 +149,12 @@ export function syncWebMix(req: WebMixRequest): void {
   pruneBuffers(new Set(req.loops.map((l) => l.fullRecordingUri || l.videoUri)));
   setMixMaster(req.masterVolume);
 
-  const spec = specOf(req.loops);
-  const structural =
-    !lastSnapshot ||
-    lastSnapshot.playing !== req.playing ||
-    lastSnapshot.masterDuration !== md ||
-    lastSnapshot.spec !== spec;
-
-  // Gains always ride live (smooth, no restarts).
+  // Gains & FX always ride live (smooth, zero voice restarts).
   for (const loop of req.loops) {
     ensureMixLayer(loop.id);
     setLayerFx(loop.id, loop.fx ?? null);
     setMixGain(loop.id, req.volumes.get(loop.id) ?? 1);
   }
-  lastSnapshot = { playing: req.playing, masterDuration: md, spec };
 
   if (!req.playing) {
     // Pause: silence voices, keep buffers/gains/fx for the resume.
@@ -169,14 +162,27 @@ export function syncWebMix(req: WebMixRequest): void {
     return;
   }
 
-  // Split the stack into voices that keep running and voices that must start.
+  const timelineNow = req.getTimeline();
+  const currentEpochMod = timelineNow ? normalizePhase(timelineNow.epochMs, md) : 0;
+
+  // Split the stack into voices that keep running untouched and voices that
+  // must start (new layer added, layer trim changed, or master epoch jumped).
+  // Crucial concurrency guarantee: adding Layer N NEVER stops Layers 1..N-1
+  // when the master groove epoch is continuous!
   const toStart: Loop[] = [];
   for (const loop of req.loops) {
     const loopLen = loop.endTrim - loop.startTrim;
     if (loopLen <= 0) continue;
+    const lSpec = layerSpecOf(loop);
     const current = voices.get(loop.id);
-    if (current && current.loopLen === loopLen && !structural) continue;
-    if (current) stopVoice(loop.id);
+    if (current) {
+      let epochDiff = Math.abs(current.epochModMs - currentEpochMod) % md;
+      if (epochDiff > md / 2) epochDiff = md - epochDiff;
+      if (current.loopLen === loopLen && current.spec === lSpec && epochDiff <= 6) {
+        continue;
+      }
+      stopVoice(loop.id);
+    }
     toStart.push(loop);
   }
   if (toStart.length === 0) return;
@@ -240,7 +246,12 @@ export function syncWebMix(req: WebMixRequest): void {
         src.loopEnd = endSec;
         setMixVoice(loop.id, src);
         src.start(plan.startAtSec, offsetSec);
-        voices.set(loop.id, { src, loopLen });
+        voices.set(loop.id, {
+          src,
+          loopLen,
+          spec: layerSpecOf(loop),
+          epochModMs: timeline ? normalizePhase(timeline.epochMs, md) : 0,
+        });
       } catch {
         /* voice failed — layer stays silent until next structural sync */
       }
@@ -251,7 +262,6 @@ export function syncWebMix(req: WebMixRequest): void {
 /** Silence every voice. Buffers, gains, and fx survive for the resume. */
 export function stopWebMix(): void {
   for (const id of Array.from(voices.keys())) stopVoice(id);
-  lastSnapshot = null;
 }
 
 /** True while the engine holds a live voice for the loop. */

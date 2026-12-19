@@ -11,6 +11,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -22,8 +23,10 @@ import * as Haptics from "expo-haptics";
 import { BlurView } from "expo-blur";
 
 import { useColors } from "@/hooks/useColors";
+import { BLUE, BLUE_DEEP, METAL, ROT } from "@/constants/colors";
 import { font, tracking } from "@/constants/typography";
 import { playMonitorTestTone } from "@/utils/monitor-test";
+import type { LatencyCheckResult } from "@/utils/latencyCalibration";
 
 export type MonitorRoute =
   | "auto"
@@ -56,6 +59,11 @@ interface MonitorSheetProps {
   route: MonitorRoute;
   onRouteChange: (r: MonitorRoute) => void;
   isRecording: boolean;
+  latencyOffsetMs?: number;
+  onLatencyOffsetChange?: (ms: number) => void;
+  lastLatencyCheck?: LatencyCheckResult | null;
+  isCheckingLatency?: boolean;
+  onRunLatencyCheck?: () => Promise<LatencyCheckResult>;
 }
 
 export default function MonitorSheet({
@@ -68,6 +76,11 @@ export default function MonitorSheet({
   route,
   onRouteChange,
   isRecording,
+  latencyOffsetMs = 0,
+  onLatencyOffsetChange,
+  lastLatencyCheck = null,
+  isCheckingLatency = false,
+  onRunLatencyCheck,
 }: MonitorSheetProps) {
   const colors = useColors();
   const isNative = Platform.OS !== "web";
@@ -139,7 +152,12 @@ export default function MonitorSheet({
           {isNative && (
             <BlurView intensity={60} tint="dark" style={StyleSheet.absoluteFill} />
           )}
-          <View style={[styles.sheet, { borderColor: "rgba(245,240,232,0.14)" }]}>
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={[styles.sheet, { borderColor: colors.line }]}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
             <View style={[styles.handle, { backgroundColor: colors.muted }]} />
 
             <View style={styles.titleRow}>
@@ -259,6 +277,123 @@ export default function MonitorSheet({
               </Text>
             )}
 
+            {/* Input <-> Playback Latency Check & Fine Pocket Trim */}
+            <View style={[styles.latencyCard, { borderTopColor: colors.border }]}>
+              <View style={styles.latencyHeader}>
+                <View style={styles.latencyTitleCol}>
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide },
+                    ]}
+                  >
+                    input ↔ playback latency
+                  </Text>
+                  <View style={styles.latencyReadoutRow}>
+                    <Text
+                      testID="latency-readout"
+                      style={[styles.latencyVal, { fontFamily: font.mono, color: BLUE }]}
+                    >
+                      {`${latencyOffsetMs.toFixed(1)} ms`}
+                    </Text>
+                    {lastLatencyCheck && (
+                      <Text
+                        testID="latency-check-badge"
+                        style={[
+                          styles.latencyBadge,
+                          {
+                            fontFamily: font.mono,
+                            color: lastLatencyCheck.source === "acoustic" ? ROT[0] : colors.mutedForeground,
+                          },
+                        ]}
+                      >
+                        {lastLatencyCheck.source === "acoustic"
+                          ? `±${lastLatencyCheck.jitterMs.toFixed(1)}ms · ${lastLatencyCheck.detectedPulses}/${lastLatencyCheck.totalPulses} pulses`
+                          : "hw estimate · mic isolated"}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+
+                {onRunLatencyCheck && (
+                  <TouchableOpacity
+                    testID="run-latency-check"
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+                      void onRunLatencyCheck();
+                    }}
+                    disabled={isRecording || isCheckingLatency}
+                    style={[
+                      styles.testBtn,
+                      {
+                        borderColor: isRecording || isCheckingLatency ? colors.border : BLUE,
+                        backgroundColor: isCheckingLatency ? `${BLUE_DEEP}55` : `${BLUE_DEEP}28`,
+                        opacity: isRecording ? 0.4 : 1,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Run input to playback latency check"
+                  >
+                    <Ionicons
+                      name={isCheckingLatency ? "pulse-outline" : "analytics-outline"}
+                      size={13}
+                      color={BLUE}
+                    />
+                    <Text
+                      style={[
+                        styles.testLabel,
+                        { fontFamily: font.thin, color: BLUE, letterSpacing: 1.6 },
+                      ]}
+                    >
+                      {isCheckingLatency ? "testing 4 pulses…" : "check latency"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <Text style={[styles.note, { fontFamily: font.thin, color: colors.mutedForeground }]}>
+                hold mic near speaker or earbud and tap check latency to align overdubs to exact beat zero
+              </Text>
+
+              {(route === "bluetooth" || latencyOffsetMs >= 135) && (
+                <Text
+                  testID="bluetooth-latency-warning"
+                  style={[styles.note, { fontFamily: font.thin, color: ROT[3] }]}
+                >
+                  high bluetooth i/o delay detected — built-in/wired mic is auto-selected for 48 khz fidelity; wired earbuds give tightest groove feel
+                </Text>
+              )}
+
+              {onLatencyOffsetChange && (
+                <View style={styles.trimRow}>
+                  {([-5, -1, 1, 5] as const).map((delta) => (
+                    <TouchableOpacity
+                      key={delta}
+                      testID={`latency-nudge-${delta > 0 ? `plus-${delta}` : `minus-${Math.abs(delta)}`}`}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        onLatencyOffsetChange(Math.max(0, latencyOffsetMs + delta));
+                      }}
+                      disabled={isCheckingLatency}
+                      style={[
+                        styles.trimChip,
+                        {
+                          borderColor: colors.border,
+                          backgroundColor: `${BLUE_DEEP}22`,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Adjust latency ${delta > 0 ? `+${delta}` : delta} ms`}
+                    >
+                      <Text style={[styles.trimTxt, { fontFamily: font.mono, color: colors.foreground }]}>
+                        {delta > 0 ? `+${delta}ms` : `${delta}ms`}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+
             {/* Done */}
             <TouchableOpacity
               onPress={() => {
@@ -273,7 +408,7 @@ export default function MonitorSheet({
                 done
               </Text>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
         </Pressable>
       </View>
     </Modal>
@@ -284,13 +419,17 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(10,13,20,0.5)",
+    backgroundColor: "rgba(7,9,13,0.75)",
   },
   sheetWrap: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     overflow: "hidden",
-    backgroundColor: "rgba(18,24,36,0.92)",
+    backgroundColor: METAL.metal2,
+    maxHeight: "88%",
+  },
+  sheetScroll: {
+    flexGrow: 0,
   },
   sheet: {
     padding: 20,
@@ -367,6 +506,48 @@ const styles = StyleSheet.create({
   },
   routeLabel: { fontSize: 11 },
   note: { fontSize: 9.5, lineHeight: 14 },
+  latencyCard: {
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  latencyHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  latencyTitleCol: {
+    flex: 1,
+    gap: 3,
+  },
+  latencyReadoutRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  latencyVal: {
+    fontSize: 14,
+  },
+  latencyBadge: {
+    fontSize: 9.5,
+  },
+  trimRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  trimChip: {
+    flex: 1,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  trimTxt: {
+    fontSize: 10,
+  },
   done: {
     borderWidth: 1,
     borderRadius: 14,

@@ -60,3 +60,42 @@ export function encodeAudioBufferWav(buffer: AudioBuffer): Blob {
   }
   return new Blob([v.buffer], { type: "audio/wav" });
 }
+
+/** Parse a 16-bit PCM RIFF WAV byte buffer into normalized Float32 mono samples. */
+export function decodeWavPcm16Mono(
+  bytes: Uint8Array
+): { sampleRate: number; samples: Float32Array } | null {
+  if (bytes.byteLength < 44) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const numCh = Math.max(1, dv.getUint16(22, true));
+  const sampleRate = dv.getUint32(24, true);
+  const bitsPerSample = dv.getUint16(34, true);
+  if (!(sampleRate > 0) || bitsPerSample !== 16) return null;
+  let off = 12;
+  while (off + 8 <= bytes.byteLength) {
+    const tag = String.fromCharCode(
+      bytes[off],
+      bytes[off + 1],
+      bytes[off + 2],
+      bytes[off + 3]
+    );
+    const chunkSize = dv.getUint32(off + 4, true);
+    if (tag === "data") {
+      const avail = Math.min(chunkSize, bytes.byteLength - (off + 8));
+      const frames = Math.floor(avail / (numCh * 2));
+      const mono = new Float32Array(frames);
+      let p = off + 8;
+      for (let i = 0; i < frames; i++) {
+        let sum = 0;
+        for (let c = 0; c < numCh; c++) {
+          sum += dv.getInt16(p, true) / 32768;
+          p += 2;
+        }
+        mono[i] = sum / numCh;
+      }
+      return { sampleRate, samples: mono };
+    }
+    off += 8 + chunkSize;
+  }
+  return null;
+}

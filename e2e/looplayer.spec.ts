@@ -25,10 +25,10 @@ test.describe("Looplayer — 14 moments rubric", () => {
 
   test("M00 entrance boots with wordmark and three steps", async ({ page }) => {
     await expectEntrance(page);
-    await expect(page.getByText("GETTING STARTED")).toBeVisible();
-    await expect(page.getByText("Record", { exact: true })).toBeVisible();
-    await expect(page.getByText("Layer", { exact: true })).toBeVisible();
-    await expect(page.getByText("Export", { exact: true })).toBeVisible();
+    await expect(page.getByText(/getting started/i)).toBeVisible();
+    await expect(page.getByText(/^record$/i)).toBeVisible();
+    await expect(page.getByText(/^layer$/i)).toBeVisible();
+    await expect(page.getByText(/^export$/i)).toBeVisible();
     // settings cog opens
     await page.getByLabel("Open settings").click();
     await expect(page.getByText("settings").first()).toBeVisible();
@@ -95,9 +95,10 @@ test.describe("Looplayer — 14 moments rubric", () => {
     // M08 envelope opens on layer 2
     await expect(page.getByText(/your take is in the loop/)).toBeVisible({ timeout: 8000 });
 
-    // M09 stack 2
+    // M09 stack 2 — bottom-right trash button targets the focused layer (layer 2)
     await expectLayerCount(page, 2);
-    await expect(page.getByTestId("delete-layer-2")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("delete-focused-layer")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("delete-focused-layer")).toContainText("layer 2");
   });
 
   test("M10 layers 3-5 repeat to max", async ({ page }) => {
@@ -145,11 +146,11 @@ test.describe("Looplayer — 14 moments rubric", () => {
     }
     await expectLayerCount(page, 5);
     await page.getByTestId("next-layer-btn").click(); // save
-    await expect(page.getByText("saved · auto-stored")).toBeVisible({ timeout: 8000 });
-    await expect(page.getByText("FINALIZED")).toBeVisible();
+    await expect(page.getByText(/saved · auto-stored/i)).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText(/finalized/i)).toBeVisible();
   });
 
-  test("M12 stack management — mute solo re-edit delete", async ({ page }) => {
+  test("M12 stack management — mute only (no solo), focus, re-edit, bottom-right trash delete", async ({ page }) => {
     await goToCamera(page);
     // bootstrap 2 layers (auto-commit flow)
     await recordFirstLayer(page, 1500);
@@ -157,31 +158,32 @@ test.describe("Looplayer — 14 moments rubric", () => {
     await waitForRecordingAndStop(page, 1300);
     await expectLayerCount(page, 2);
 
-    // mute layer 1
+    // mute layer 1 — only mute button exists, no solo button
+    await expect(page.getByLabel(/Solo layer/i)).toHaveCount(0);
     const mute1 = page.getByLabel("Mute layer 1");
     if (await mute1.isVisible().catch(() => false)) {
       await mute1.click();
     }
-    // solo layer 2
-    const solo2 = page.getByLabel(/Solo layer 2/);
-    if (await solo2.isVisible().catch(() => false)) {
-      await solo2.click();
-    }
-    // re-edit layer 1
-    const row1 = page.getByLabel(/Layer 1 — swipe horizontally/);
+    // focus layer 1, then tap again (or section button) to re-edit
+    const row1 = page.getByTestId("track-row-1");
     if (await row1.isVisible().catch(() => false)) {
       await row1.click();
-      await expect(page.getByText("RE-EDIT LAYER 1")).toBeVisible({ timeout: 5000 });
-      await page.getByLabel("Close").or(page.getByText("Save Changes")).click().catch(() => {});
-      // cancel
-      await page.getByText("RE-EDIT LAYER 1").isHidden().catch(() => {});
+      await expect(page.getByTestId("delete-focused-layer")).toContainText("layer 1");
+      await row1.click();
+      await expect(page.getByText(/re-edit layer 1/i)).toBeVisible({ timeout: 5000 });
+      await page.getByLabel("Close").or(page.getByText(/save changes/i)).click().catch(() => {});
+      await page.getByText(/re-edit layer 1/i).isHidden().catch(() => {});
       const cancel = page.getByLabel("Close");
       if (await cancel.isVisible().catch(() => false)) await cancel.click();
     }
-    // delete layer 2
-    const del2 = page.getByTestId("delete-layer-2");
-    if (await del2.isVisible().catch(() => false)) {
-      await del2.click();
+    // focus layer 2 and delete it via the bottom-right trash button
+    const row2 = page.getByTestId("track-row-2");
+    if (await row2.isVisible().catch(() => false)) {
+      await row2.click();
+    }
+    const delFocused = page.getByTestId("delete-focused-layer");
+    if (await delFocused.isVisible().catch(() => false)) {
+      await delFocused.click();
       await expectLayerCount(page, 1);
     }
   });
@@ -197,8 +199,8 @@ test.describe("Looplayer — 14 moments rubric", () => {
 
     // open export
     await page.getByLabel("Export project").click();
-    await expect(page.getByText("EXPORT CLIPS")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("VIDEO · ALL LAYERS")).toBeVisible();
+    await expect(page.getByText(/export clips/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/video · all layers/i)).toBeVisible();
 
     // composite export web — use force due to backdrop overlay intercept
     const compositeBtn = page.getByLabel("Export video with all layers");
@@ -227,7 +229,7 @@ test.describe("Looplayer — 14 moments rubric", () => {
 
     // close should revoke blobs — sheet hidden (backdrop intercepts, force)
     await page.getByRole("button", { name: "Close export panel" }).click({ force: true });
-    await expect(page.getByText("EXPORT CLIPS")).toBeHidden({ timeout: 3000 });
+    await expect(page.getByText(/export clips/i)).toBeHidden({ timeout: 3000 });
   });
 
   test("M14 final compilation — reorder + duplicate + wav", async ({ page }) => {
@@ -241,7 +243,7 @@ test.describe("Looplayer — 14 moments rubric", () => {
     await page.getByTestId("save-menu-btn").click();
     await page.getByTestId("save-name-input").fill("final mix");
     await page.getByTestId("save-finalize").click();
-    await expect(page.getByText("FINALIZED")).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText(/finalized/i)).toBeVisible({ timeout: 8000 });
 
     // envelope manages the newest take — duplicate it
     await expect(page.getByTestId("envelope-duplicate")).toBeVisible({ timeout: 8000 });
@@ -252,12 +254,12 @@ test.describe("Looplayer — 14 moments rubric", () => {
     // move the copy down one slot — stack stays intact
     await expect(page.getByTestId("envelope-move-down")).toBeVisible({ timeout: 5000 });
     await page.getByTestId("envelope-move-down").click();
-    await expect(page.getByTestId("delete-layer-2")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByTestId("delete-layer-3")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("track-row-2")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("track-row-3")).toBeVisible({ timeout: 5000 });
 
     // wav mix export produces a real download (render, then save)
     await page.getByLabel("Export project").click();
-    await expect(page.getByText("AUDIO · ALL LAYERS")).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText(/audio · all layers/i)).toBeVisible({ timeout: 8000 });
     await page.getByLabel("Export audio mix as WAV").click({ force: true });
     await expect(page.getByText("Save Audio")).toBeVisible({ timeout: 30000 });
     const [download] = await Promise.all([

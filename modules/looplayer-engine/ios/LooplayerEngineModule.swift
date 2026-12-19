@@ -224,7 +224,13 @@ private final class CompositeRenderer {
     var renderHeight: CGFloat = 1920
 
     for (i, spec) in specs.enumerated() {
-      let asset = AVURLAsset(url: URL(fileURLWithPath: spec.sourceUri))
+      let resolvedUrl: URL
+      if spec.sourceUri.hasPrefix("file://"), let parsed = URL(string: spec.sourceUri) {
+        resolvedUrl = parsed
+      } else {
+        resolvedUrl = URL(fileURLWithPath: spec.sourceUri)
+      }
+      let asset = AVURLAsset(url: resolvedUrl)
       let start = CMTime(seconds: spec.startMs / 1000.0, preferredTimescale: 600)
       let duration = CMTime(seconds: max(0.01, (spec.endMs - spec.startMs) / 1000.0), preferredTimescale: 600)
 
@@ -273,7 +279,49 @@ private final class CompositeRenderer {
       }
     }
 
-    guard !videoInstructions.isEmpty else { throw RenderError.missingTrack("no video tracks") }
+    let audioMix = AVMutableAudioMix()
+    audioMix.inputParameters = audioMixParams
+
+    // Audio-only composition path ("no video" mode): export pure 5-track M4A mixdown
+    // instead of failing with missingTrack("no video tracks")!
+    if videoInstructions.isEmpty {
+      guard !audioMixParams.isEmpty else {
+        throw RenderError.missingTrack("no audio or video tracks")
+      }
+      let audioOutURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("looplayer-composition-\(UUID().uuidString).m4a")
+      try? FileManager.default.removeItem(at: audioOutURL)
+      guard let audioExporter = AVAssetExportSession(
+        asset: composition,
+        presetName: AVAssetExportPresetAppleM4A
+      ) else {
+        throw RenderError.exportFailed("could not create m4a export session")
+      }
+      audioExporter.outputURL = audioOutURL
+      audioExporter.outputFileType = .m4a
+      audioExporter.audioMix = audioMix
+      audioExporter.timeRange = CMTimeRange(
+        start: .zero,
+        duration: CMTime(seconds: masterDurationMs / 1000.0, preferredTimescale: 600)
+      )
+      return try await withCheckedThrowingContinuation { continuation in
+        audioExporter.exportAsynchronously {
+          switch audioExporter.status {
+          case .completed:
+            continuation.resume(returning: [
+              "uri": audioOutURL.absoluteString,
+              "durationMs": masterDurationMs,
+            ] as [String: Any])
+          case .failed, .cancelled:
+            continuation.resume(throwing: RenderError.exportFailed(
+              audioExporter.error?.localizedDescription ?? "m4a export did not complete"
+            ))
+          default:
+            continuation.resume(throwing: RenderError.exportFailed("unknown m4a export state"))
+          }
+        }
+      }
+    }
 
     let instruction = AVMutableVideoCompositionInstruction()
     instruction.timeRange = CMTimeRange(
@@ -284,9 +332,6 @@ private final class CompositeRenderer {
     videoComposition.instructions = [instruction]
     videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
     videoComposition.renderSize = CGSize(width: renderWidth, height: renderHeight)
-
-    let audioMix = AVMutableAudioMix()
-    audioMix.inputParameters = audioMixParams
 
     let outputURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("looplayer-composition-\(UUID().uuidString).mp4")
@@ -309,7 +354,7 @@ private final class CompositeRenderer {
         switch exporter.status {
         case .completed:
           continuation.resume(returning: [
-            "uri": outputURL.path,
+            "uri": outputURL.absoluteString,
             "durationMs": masterDurationMs,
           ] as [String: Any])
         case .failed, .cancelled:

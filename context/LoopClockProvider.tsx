@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   clockNowMs,
   startNativeTimeline,
@@ -168,21 +168,38 @@ export function LoopClockProvider({ children }: { children: React.ReactNode }) {
     });
   }, [tick]);
 
-  const value: LoopClockContextType = {
-    startClock,
-    stopClock,
-    getPlaybackPosition,
-    subscribePlayback,
-    getEpoch,
-    setEpoch,
-    getPausedOffset,
-    setPausedOffset,
-    isClockRunning,
-    setMasterDuration,
-    nudgePhase,
-    getTimeline,
-    epochVersion,
-  };
+  const value: LoopClockContextType = useMemo(
+    () => ({
+      startClock,
+      stopClock,
+      getPlaybackPosition,
+      subscribePlayback,
+      getEpoch,
+      setEpoch,
+      getPausedOffset,
+      setPausedOffset,
+      isClockRunning,
+      setMasterDuration,
+      nudgePhase,
+      getTimeline,
+      epochVersion,
+    }),
+    [
+      startClock,
+      stopClock,
+      getPlaybackPosition,
+      subscribePlayback,
+      getEpoch,
+      setEpoch,
+      getPausedOffset,
+      setPausedOffset,
+      isClockRunning,
+      setMasterDuration,
+      nudgePhase,
+      getTimeline,
+      epochVersion,
+    ]
+  );
 
   return (
     <LoopClockContext.Provider value={value}>

@@ -23,34 +23,37 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
+import { Ionicons } from "@expo/vector-icons";
 
 import type { Loop } from "@/context/LoopContext";
 import { useLoops } from "@/context/LoopContext";
 import { useColors } from "@/hooks/useColors";
+import { BLUE, BLUE_DEEP, layerChipColor, METAL, ROT } from "@/constants/colors";
 import { font } from "@/constants/typography";
 
 const ROW_H = 38;
 const ROW_GAP = 8;
 const BAR_GAP = 1.5;
 const BAR_COUNT = 72;
-const LABEL_W = 44;
+const LABEL_W = 40;
 /** Three rows visible — the stack scrolls for layers 4-5, numbers ride
  *  on the left of every row so position survives the scroll. */
 const VISIBLE_ROWS = 3;
-const VISIBLE_H = VISIBLE_ROWS * (ROW_H + ROW_GAP) - ROW_GAP;
+const FOOTER_H = 32;
 
 interface StackedTimelineProps {
   loops: Loop[];
   masterDuration: number | null;
   beatsPerLoop: number;
-  soloedId: string | null;
-  /** Tap a layer's timeline → choose-section phase for that loop */
+  focusedLoopId: string | null;
+  onFocusLoop: (id: string) => void;
+  /** Open non-destructive bracket editor for a layer */
   onEditLoop: (id: string) => void;
   onToggleMute: (id: string) => void;
-  onToggleSolo: (id: string) => void;
-  onRemoveLoop: (id: string) => void;
+  onRemoveLoop?: (id: string) => void;
   onBracketChange?: (id: string, bracketStartMs: number) => void;
-  onAuditionSolo?: (id: string | null) => void;
+  /** Compact viewport (2 visible rows) while inline LoopEnvelope is expanded so bottom card never collides with TopBar */
+  maxVisibleRows?: number;
 }
 
 /** Slice the loop's waveform to its phrase window, resampled to BAR_COUNT. */
@@ -131,36 +134,32 @@ function BeatGrid({ beats, width, color }: { beats: number; width: number; color
 interface TrackRowProps {
   loop: Loop;
   isMaster: boolean;
-  isSoloed: boolean;
+  isFocused: boolean;
   rowColor: string;
   dimmed: boolean;
   waveW: number;
   beatsPerLoop: number;
   masterDuration: number | null;
+  onFocus: (id: string) => void;
   onEdit: (id: string) => void;
-  onToggleSolo: (id: string) => void;
   onToggleMute: (id: string) => void;
-  onRemove: (id: string) => void;
   onBracketChange?: (id: string, bracketStartMs: number) => void;
-  onAuditionSolo?: (id: string | null) => void;
   colors: ReturnType<typeof useColors>;
 }
 
 function TrackRow({
   loop,
   isMaster,
-  isSoloed,
+  isFocused,
   rowColor,
   dimmed,
   waveW,
   beatsPerLoop,
   masterDuration,
+  onFocus,
   onEdit,
-  onToggleSolo,
   onToggleMute,
-  onRemove,
   onBracketChange,
-  onAuditionSolo,
   colors,
 }: TrackRowProps) {
   const md = masterDuration ?? 0;
@@ -196,76 +195,37 @@ function TrackRow({
   return (
     <View style={styles.rowTouch}>
       <View style={[styles.labelCol, { width: LABEL_W }]}>
-        <View
+        <TouchableOpacity
+          testID={`focus-badge-${loop.layerIndex + 1}`}
+          onPress={() => onFocus(loop.id)}
           style={[
             styles.badge,
             {
-              backgroundColor: isMaster
-                ? `${colors.primary}26`
-                : isSoloed
-                ? `${colors.accent}26`
-                : colors.muted,
+              backgroundColor: isFocused ? `${rowColor}40` : `${rowColor}1C`,
+              borderWidth: isFocused ? 1 : StyleSheet.hairlineWidth,
+              borderColor: isFocused ? rowColor : `${rowColor}77`,
             },
           ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Focus layer ${loop.layerIndex + 1}`}
+          accessibilityState={{ selected: isFocused }}
+          hitSlop={4}
         >
           <Text
             style={[
               styles.badgeNum,
               {
                 fontFamily: font.demi,
-                color: isMaster
-                  ? colors.primary
-                  : isSoloed
-                  ? colors.accent
-                  : colors.mutedForeground,
+                color: rowColor,
               },
             ]}
           >
             {loop.layerIndex + 1}
           </Text>
-        </View>
+        </TouchableOpacity>
         <View style={styles.smRow}>
           <TouchableOpacity
-            onPress={() => {
-              Haptics.selectionAsync();
-              onToggleSolo(loop.id);
-            }}
-            onPressIn={() => {
-              if (onAuditionSolo) {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                onAuditionSolo(loop.id);
-              }
-            }}
-            onPressOut={() => {
-              if (onAuditionSolo) {
-                onAuditionSolo(null);
-              }
-            }}
-            style={[
-              styles.smBtn,
-              {
-                backgroundColor: isSoloed ? colors.accent : "transparent",
-                borderColor: isSoloed ? colors.accent : colors.border,
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={`Solo layer ${loop.layerIndex + 1} (press and hold to audition)`}
-            accessibilityState={{ selected: isSoloed }}
-            hitSlop={4}
-          >
-            <Text
-              style={[
-                styles.smTxt,
-                {
-                  fontFamily: font.thin,
-                  color: isSoloed ? colors.onDark : colors.mutedForeground,
-                },
-              ]}
-            >
-              S
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+            testID={`mute-layer-${loop.layerIndex + 1}`}
             onPress={() => {
               Haptics.selectionAsync();
               onToggleMute(loop.id);
@@ -273,7 +233,7 @@ function TrackRow({
             style={[
               styles.smBtn,
               {
-                backgroundColor: loop.muted ? `${colors.foreground}22` : "transparent",
+                backgroundColor: loop.muted ? `${colors.foreground}24` : "transparent",
                 borderColor: loop.muted ? colors.foreground : colors.border,
               },
             ]}
@@ -298,11 +258,24 @@ function TrackRow({
       </View>
 
       <TouchableOpacity
+        testID={`track-row-${loop.layerIndex + 1}`}
         activeOpacity={0.85}
-        onPress={() => onEdit(loop.id)}
-        style={[styles.wave, { width: waveW }]}
+        onPress={() => onFocus(loop.id)}
+        onLongPress={() => onEdit(loop.id)}
+        style={[
+          styles.wave,
+          {
+            width: waveW,
+            borderRadius: 7,
+            borderWidth: isFocused ? 1 : StyleSheet.hairlineWidth,
+            borderColor: isFocused ? `${rowColor}AA` : "rgba(111,180,206,0.10)",
+            backgroundColor: isFocused ? "rgba(14,59,110,0.22)" : "transparent",
+          },
+        ]}
         {...panResponder.panHandlers}
-        accessibilityLabel={`Layer ${loop.layerIndex + 1} — swipe horizontally to scrub bracket or tap to edit`}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isFocused }}
+        accessibilityLabel={`Layer ${loop.layerIndex + 1} — tap to focus or re-edit`}
       >
         <WaveformRow loop={loop} width={waveW} color={rowColor} dimmed={dimmed} />
         <BeatGrid beats={Math.max(2, beatsPerLoop)} width={waveW} color={`${colors.foreground}1E`} />
@@ -312,28 +285,12 @@ function TrackRow({
               styles.volLine,
               {
                 width: `${(loop.volume ?? 1) * 100}%`,
-                backgroundColor: isMaster ? colors.primary : colors.mutedForeground,
-                opacity: 0.5,
+                backgroundColor: rowColor,
+                opacity: isFocused ? 0.92 : 0.58,
               },
             ]}
           />
         )}
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        testID={`delete-layer-${loop.layerIndex + 1}`}
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          onRemove(loop.id);
-        }}
-        style={styles.removeBtn}
-        accessibilityRole="button"
-        accessibilityLabel={`Delete layer ${loop.layerIndex + 1}`}
-        hitSlop={6}
-      >
-        <Text style={[styles.removeX, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-          ×
-        </Text>
       </TouchableOpacity>
     </View>
   );
@@ -343,17 +300,17 @@ export default function StackedTimeline({
   loops,
   masterDuration,
   beatsPerLoop,
-  soloedId,
+  focusedLoopId,
+  onFocusLoop,
   onEditLoop,
   onToggleMute,
-  onToggleSolo,
   onRemoveLoop,
   onBracketChange,
-  onAuditionSolo,
+  maxVisibleRows = VISIBLE_ROWS,
 }: StackedTimelineProps) {
   const colors = useColors();
   const { width: screenW } = useWindowDimensions();
-  const waveW = screenW - LABEL_W - 30;
+  const waveW = Math.max(80, screenW - LABEL_W - 28);
 
   const { subscribePlayback } = useLoops();
 
@@ -380,26 +337,50 @@ export default function StackedTimeline({
     opacity: playheadX.value < 0 ? 0 : 1,
   }));
 
-  const handleRowPress = useCallback(
+  const handleRowFocus = useCallback(
+    (id: string) => {
+      Haptics.selectionAsync().catch(() => {});
+      if (id === focusedLoopId) {
+        onEditLoop(id);
+      } else {
+        onFocusLoop(id);
+      }
+    },
+    [focusedLoopId, onFocusLoop, onEditLoop]
+  );
+
+  const handleRowEdit = useCallback(
     (id: string) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onFocusLoop(id);
       onEditLoop(id);
     },
-    [onEditLoop]
+    [onFocusLoop, onEditLoop]
   );
 
   // Root loop (layerIndex 0) anchors the bottom.
   const ordered = useMemo(() => [...loops].sort((a, b) => a.layerIndex - b.layerIndex), [loops]);
   const topToBottom = useMemo(() => [...ordered].reverse(), [ordered]);
+  const focusedLoop = useMemo(
+    () => ordered.find((l) => l.id === focusedLoopId) ?? ordered[ordered.length - 1] ?? null,
+    [ordered, focusedLoopId]
+  );
   const trackCount = topToBottom.length;
-  const totalH = trackCount * (ROW_H + ROW_GAP);
+  const totalH = Math.max(0, trackCount * (ROW_H + ROW_GAP) - (trackCount > 0 ? ROW_GAP : 0));
+  const capRows = Math.max(1, maxVisibleRows);
+  const visibleRows = Math.min(trackCount, capRows);
+  const viewportH = Math.max(0, visibleRows * (ROW_H + ROW_GAP) - (visibleRows > 0 ? ROW_GAP : 0));
+  const showFooter = !!focusedLoop && !!onRemoveLoop;
 
   return (
-    <View style={styles.container}>
+    <View
+      testID="stacked-timeline"
+      style={[styles.container, { height: viewportH + 12 + (showFooter ? FOOTER_H : 0) }]}
+    >
       <ScrollView
-        style={{ maxHeight: VISIBLE_H }}
-        contentContainerStyle={trackCount > VISIBLE_ROWS ? undefined : { flexGrow: 1 }}
-        showsVerticalScrollIndicator={trackCount > VISIBLE_ROWS}
+        style={{ height: viewportH, maxHeight: viewportH }}
+        contentContainerStyle={{ height: totalH }}
+        showsVerticalScrollIndicator={trackCount > capRows}
         bounces={false}
       >
         <View style={{ height: totalH }}>
@@ -413,8 +394,9 @@ export default function StackedTimeline({
 
           {topToBottom.map((loop, i) => {
             const isMaster = loop.layerIndex === 0;
-            const isSoloed = loop.id === soloedId;
-            const rowColor = isMaster ? colors.primary : isSoloed ? colors.accent : colors.waveActive;
+            const isFocused = focusedLoop?.id === loop.id;
+            // Master holds BLUE (#6fb4ce); non-masters deterministically rotate ROT in declaration order
+            const rowColor = layerChipColor(loop.layerIndex);
             const dimmed = loop.muted;
 
             return (
@@ -422,18 +404,16 @@ export default function StackedTimeline({
                 <TrackRow
                   loop={loop}
                   isMaster={isMaster}
-                  isSoloed={isSoloed}
+                  isFocused={isFocused}
                   rowColor={rowColor}
                   dimmed={dimmed}
                   waveW={waveW}
                   beatsPerLoop={beatsPerLoop}
                   masterDuration={masterDuration}
-                  onEdit={handleRowPress}
-                  onToggleSolo={onToggleSolo}
+                  onFocus={handleRowFocus}
+                  onEdit={handleRowEdit}
                   onToggleMute={onToggleMute}
-                  onRemove={onRemoveLoop}
                   onBracketChange={onBracketChange}
-                  onAuditionSolo={onAuditionSolo}
                   colors={colors}
                 />
               </View>
@@ -441,6 +421,67 @@ export default function StackedTimeline({
           })}
         </View>
       </ScrollView>
+
+      {showFooter && focusedLoop && onRemoveLoop && (
+        <View style={styles.footerRow}>
+          <View style={styles.focusTag}>
+            <View
+              style={[
+                styles.focusDot,
+                { backgroundColor: layerChipColor(focusedLoop.layerIndex) },
+              ]}
+            />
+            <Text style={[styles.focusTxt, { fontFamily: font.thin, color: colors.mutedForeground }]}>
+              {`focused · layer ${focusedLoop.layerIndex + 1}${focusedLoop.layerIndex === 0 ? " (master)" : ""}`}
+            </Text>
+          </View>
+
+          <View style={styles.footerActions}>
+            <TouchableOpacity
+              testID="edit-focused-layer"
+              onPress={() => handleRowEdit(focusedLoop.id)}
+              style={[
+                styles.footerBtn,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: `${BLUE_DEEP}2E`,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Re-edit focused layer ${focusedLoop.layerIndex + 1}`}
+              hitSlop={4}
+            >
+              <Ionicons name="options-outline" size={12} color={colors.foreground} />
+              <Text style={[styles.footerBtnTxt, { fontFamily: font.thin, color: colors.foreground }]}>
+                section
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="delete-focused-layer"
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                onRemoveLoop(focusedLoop.id);
+              }}
+              style={[
+                styles.trashBtn,
+                {
+                  borderColor: `${ROT[5]}66`,
+                  backgroundColor: `${ROT[5]}18`,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete focused layer ${focusedLoop.layerIndex + 1}`}
+              hitSlop={6}
+            >
+              <Ionicons name="trash-outline" size={13} color={ROT[5]} />
+              <Text style={[styles.trashTxt, { fontFamily: font.thin, color: ROT[5] }]}>
+                {`layer ${focusedLoop.layerIndex + 1}`}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -449,7 +490,12 @@ const styles = StyleSheet.create({
   container: {
     width: "100%",
     paddingHorizontal: 14,
+    paddingVertical: 6,
     position: "relative",
+    backgroundColor: METAL.coreBg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: METAL.coreBorder,
   },
   playheadLayer: {
     position: "absolute",
@@ -464,7 +510,11 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 2,
     borderRadius: 1,
-    backgroundColor: "#E2483D",
+    backgroundColor: BLUE,
+    shadowColor: BLUE,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 8,
   },
   rowWrap: {
     flexDirection: "row",
@@ -491,17 +541,18 @@ const styles = StyleSheet.create({
   badgeNum: { fontSize: 10 },
   smRow: { flexDirection: "row", gap: 3 },
   smBtn: {
-    width: 16,
+    width: 22,
     height: 16,
     borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
-  smTxt: { fontSize: 7, letterSpacing: 0.5 },
+  smTxt: { fontSize: 8, letterSpacing: 0.5 },
   wave: {
     height: ROW_H,
     position: "relative",
+    overflow: "hidden",
   },
   volLine: {
     position: "absolute",
@@ -510,12 +561,56 @@ const styles = StyleSheet.create({
     height: 2,
     borderRadius: 1,
   },
-  removeBtn: {
-    width: 24,
-    height: ROW_H,
+  footerRow: {
+    height: FOOTER_H,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 4,
+    justifyContent: "space-between",
+    paddingTop: 5,
   },
-  removeX: { fontSize: 16, lineHeight: 18 },
+  focusTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  focusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  focusTxt: {
+    fontSize: 10,
+    letterSpacing: 0.5,
+  },
+  footerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  footerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  footerBtnTxt: {
+    fontSize: 9.5,
+    letterSpacing: 0.4,
+  },
+  trashBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  trashTxt: {
+    fontSize: 9.5,
+    letterSpacing: 0.4,
+  },
 });

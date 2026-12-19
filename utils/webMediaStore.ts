@@ -27,17 +27,32 @@ function rootDir(): Promise<FileSystemDirectoryHandle> {
   return rootPromise;
 }
 
+/**
+ * Walk nested OPFS path segments (e.g. "takes/loop-123.wav") into `{ dir, name }`.
+ * Standard Web FileSystemDirectoryHandle.getFileHandle / removeEntry REJECT
+ * paths containing `/` with TypeError/TypeMismatchError — every read, write,
+ * and delete must traverse parent directories first!
+ */
+async function resolveOpfsParent(
+  relPath: string,
+  createDirs: boolean
+): Promise<{ dir: FileSystemDirectoryHandle; name: string } | null> {
+  const parts = relPath.split("/").filter(Boolean);
+  if (parts.length === 0) return null;
+  let dir = await rootDir();
+  for (let i = 0; i < parts.length - 1; i++) {
+    dir = await dir.getDirectoryHandle(parts[i], { create: createDirs });
+  }
+  return { dir, name: parts[parts.length - 1] };
+}
+
 /** Persist a blob at a relative path like "takes/loop-123.webm". */
 export async function saveMedia(relPath: string, blob: Blob): Promise<boolean> {
   if (!isOpfsAvailable()) return false;
   try {
-    const root = await rootDir();
-    const parts = relPath.split("/").filter(Boolean);
-    let dir = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      dir = await dir.getDirectoryHandle(parts[i], { create: true });
-    }
-    const fileHandle = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+    const resolved = await resolveOpfsParent(relPath, true);
+    if (!resolved) return false;
+    const fileHandle = await resolved.dir.getFileHandle(resolved.name, { create: true });
     const writable = await fileHandle.createWritable();
     await writable.write(blob);
     await writable.close();
@@ -51,8 +66,9 @@ export async function saveMedia(relPath: string, blob: Blob): Promise<boolean> {
 export async function loadMedia(relPath: string): Promise<Blob | null> {
   if (!isOpfsAvailable()) return null;
   try {
-    const root = await rootDir();
-    const fileHandle = await root.getFileHandle(relPath);
+    const resolved = await resolveOpfsParent(relPath, false);
+    if (!resolved) return null;
+    const fileHandle = await resolved.dir.getFileHandle(resolved.name);
     return await fileHandle.getFile();
   } catch {
     return null;
@@ -62,8 +78,9 @@ export async function loadMedia(relPath: string): Promise<Blob | null> {
 export async function deleteMedia(relPath: string): Promise<void> {
   if (!isOpfsAvailable()) return;
   try {
-    const root = await rootDir();
-    await root.removeEntry(relPath);
+    const resolved = await resolveOpfsParent(relPath, false);
+    if (!resolved) return;
+    await resolved.dir.removeEntry(resolved.name);
   } catch {
     /* already gone */
   }

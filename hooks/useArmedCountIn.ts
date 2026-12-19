@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
 import * as Haptics from "expo-haptics";
+import { prewarmAudioInput } from "@/utils/audio-recording";
 
-/** Fire the armed trigger this far before the boundary — the camera takes a
- *  moment to spin up, so the recording lands on the downbeat. */
-const ARM_TRIGGER_LEAD_MS = 130;
+/** Fire the armed trigger this far before the boundary — with the warm
+ *  audio input stream ready, capture begins reliably before Beat 1 and
+ *  overdubWindowOffsetMs trims the exact pre-roll to sample-accurate phase 0. */
+const ARM_TRIGGER_LEAD_MS = 240;
 
 export function useArmedCountIn({
   isArmed,
@@ -14,6 +17,7 @@ export function useArmedCountIn({
   subscribePlayback,
   beginRecording,
   cameraReady,
+  audioOnly = false,
   reducedMotion,
   extendDisarmTimer,
 }: {
@@ -25,6 +29,8 @@ export function useArmedCountIn({
   subscribePlayback: (cb: (pos: number) => void) => () => void;
   beginRecording: () => Promise<void>;
   cameraReady: React.MutableRefObject<boolean>;
+  /** When true, no camera stream is required to trigger the downbeat capture. */
+  audioOnly?: boolean;
   reducedMotion: boolean;
   /** Reset the disarm timer so it doesn't fire during the active count-in. */
   extendDisarmTimer: () => void;
@@ -36,15 +42,16 @@ export function useArmedCountIn({
 
   const handleArmTrigger = useCallback(async () => {
     if (!isArmed) return;
-    // Camera warm-up gate (G23): if the camera isn't ready yet, skip this
-    // loop boundary — the armed state persists and the next boundary triggers.
-    if (!cameraReady.current) {
+    // Camera warm-up gate (G23): in video mode, if the camera isn't ready yet,
+    // skip this loop boundary — the armed state persists and the next boundary triggers.
+    // In audio-only mode, no camera is in the path so recording fires immediately.
+    if (!audioOnly && !cameraReady.current) {
       armTriggeredRef.current = false;
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     await beginRecording();
-  }, [isArmed, beginRecording, cameraReady]);
+  }, [isArmed, beginRecording, cameraReady, audioOnly]);
 
   // The armed count-in, rendered as light: the remaining segment of the
   // master loop glows and closes in toward the boundary — when it closes,
@@ -55,6 +62,9 @@ export function useArmedCountIn({
       return;
     }
     armTriggeredRef.current = false;
+    if (Platform.OS === "web") {
+      void prewarmAudioInput();
+    }
     // Extend the disarm timer so it doesn't fire mid-count-in.
     // The timer covers the remaining portion of the current loop plus a buffer.
     extendDisarmTimer();

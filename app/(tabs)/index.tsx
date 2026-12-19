@@ -27,7 +27,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
 import { useColors } from "@/hooks/useColors";
+import { BLUE, BLUE_DEEP, METAL, ON_TEXT, ROT } from "@/constants/colors";
 import { useLoops, type SavedSession } from "@/context/LoopContext";
+import SetSetupModal from "@/components/SetSetupModal";
+import { FaceplateShell, MoonpondCorePlate, MoonpondLockup } from "@/components/BlueGlowFaceplate";
 import { File } from "expo-file-system";
 import { font, tracking } from "@/constants/typography";
 
@@ -36,18 +39,21 @@ type RatioKind = "1:1" | "4:5" | "9:16";
 const INTRO_STEPS = [
   {
     n: "01",
-    title: "Record",
+    title: "record",
     detail: "play till you find the loop",
+    chip: BLUE,
   },
   {
     n: "02",
-    title: "Layer",
+    title: "layer",
     detail: "select the next loop layer by recording over the composition",
+    chip: ROT[0],
   },
   {
     n: "03",
-    title: "Export",
+    title: "export",
     detail: "up to 5 layers of video and sound compile and save on your camera roll",
+    chip: ROT[1],
   },
 ];
 
@@ -152,11 +158,18 @@ export default function EntranceScreen() {
     clearAll,
     monitorOn,
     setMonitorOn,
+    setConfig,
+    setSetConfig,
+    latencyOffsetMs,
+    lastLatencyCheck,
+    isCheckingLatency,
+    runLatencyCheck,
   } = useLoops();
 
   const [selectedRatio] = useState<RatioKind>("9:16");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   const leaving = useRef(false);
   const contentOpacity = useSharedValue(1);
@@ -255,11 +268,18 @@ export default function EntranceScreen() {
     });
   };
 
-  const goToCamera = () => {
+  const openSetSetup = () => {
     if (leaving.current) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setSetupOpen(true);
+  };
+
+  const confirmAndStartSet = () => {
+    if (leaving.current) return;
+    setSetupOpen(false);
     leaving.current = true;
-    if (__DEV__) console.log("[entrance] new loop pressed — navigating to /camera");
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (__DEV__) console.log("[entrance] begin set pressed — navigating to /camera", setConfig);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     // A fresh project never carries the previous one along: stash it into
     // saved sessions first, then clear and open a blank loop.
     if (loops.length > 0) {
@@ -269,10 +289,10 @@ export default function EntranceScreen() {
     navigateToCamera();
   };
 
-  const openSession = (session: SavedSession) => {
+  const openSession = async (session: SavedSession) => {
     if (leaving.current) return;
     setSessionsOpen(false);
-    const ok = loadSession(session);
+    const ok = await loadSession(session);
     if (!ok) {
       Alert.alert(
         "Session Unavailable",
@@ -281,7 +301,7 @@ export default function EntranceScreen() {
       return;
     }
     leaving.current = true;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     navigateToCamera();
   };
 
@@ -289,34 +309,34 @@ export default function EntranceScreen() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" />
 
-      {/* Smooth gradient base */}
+      {/* Smooth metallic field base */}
       <LinearGradient
-        colors={["#0A0D14", "#111A2E", "#0A0F1E"]}
+        colors={[METAL.field, METAL.metal2, METAL.metal3]}
         locations={[0, 0.52, 1]}
         start={{ x: 0.15, y: 0 }}
         end={{ x: 0.85, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      {/* Gold sheen falling from the top */}
+      {/* Top cobalt wash */}
       <LinearGradient
-        colors={["rgba(212,168,75,0.13)", "rgba(212,168,75,0)"]}
+        colors={[METAL.cobaltWashTop, METAL.cobaltWashClear]}
         start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 0.5 }}
+        end={{ x: 0.5, y: 0.45 }}
         style={StyleSheet.absoluteFill}
       />
 
-      {/* Drifting glow orbs */}
+      {/* Drifting blue-glow ambient orbs */}
       <GlowOrb
-        color="#D4A84B"
+        color={BLUE}
         size={440}
         animatedStyle={[styles.orbGold, orbGoldStyle]}
       />
       <GlowOrb
-        color="#4A538A"
+        color={BLUE_DEEP}
         size={540}
         animatedStyle={[styles.orbIndigo, orbIndigoStyle]}
       />
-      <GlowOrb color="#B85C42" size={300} animatedStyle={styles.orbSienna} />
+      <GlowOrb color={ROT[0]} size={300} animatedStyle={styles.orbSienna} />
 
       {/* Settings cog — top right */}
       <TouchableOpacity
@@ -339,18 +359,16 @@ export default function EntranceScreen() {
         onRequestClose={() => setSettingsOpen(false)}
       >
         <View style={styles.settingsOverlay}>
-          <View style={styles.settingsCard}>
-            {isNative && (
-              <BlurView intensity={50} tint="dark" style={StyleSheet.absoluteFill} />
-            )}
+          <FaceplateShell style={styles.settingsCard}>
             <Text
               style={[
                 styles.settingsTitle,
-                { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide },
+                { fontFamily: font.thin, color: BLUE, letterSpacing: tracking.wide },
               ]}
             >
               settings
             </Text>
+            <MoonpondLockup centered />
             <View style={styles.settingsRow}>
               <Text
                 style={[
@@ -363,8 +381,8 @@ export default function EntranceScreen() {
               <Switch
                 value={monitorOn}
                 onValueChange={setMonitorOn}
-                trackColor={{ false: colors.muted, true: colors.primary }}
-                thumbColor={colors.foreground}
+                trackColor={{ false: BLUE_DEEP, true: colors.primary }}
+                thumbColor={ON_TEXT}
               />
             </View>
             <TouchableOpacity
@@ -372,7 +390,7 @@ export default function EntranceScreen() {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 setSettingsOpen(false);
               }}
-              style={[styles.settingsDone, { borderColor: colors.primary }]}
+              style={[styles.settingsDone, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.25)" }]}
               accessibilityRole="button"
               accessibilityLabel="Close settings"
             >
@@ -385,9 +403,28 @@ export default function EntranceScreen() {
                 done
               </Text>
             </TouchableOpacity>
-          </View>
+          </FaceplateShell>
         </View>
       </Modal>
+
+      {/* Pre-set setup modal: Video Yes/No, Monitor Out, Guided vs Freeplay */}
+      <SetSetupModal
+        visible={setupOpen}
+        videoEnabled={setConfig.videoEnabled}
+        onSelectVideo={(videoEnabled) => setSetConfig({ videoEnabled })}
+        monitorOn={monitorOn}
+        onSelectMonitor={setMonitorOn}
+        workflowMode={setConfig.workflowMode}
+        onSelectWorkflow={(workflowMode) => setSetConfig({ workflowMode })}
+        targetBpm={setConfig.targetBpm ?? null}
+        onSelectTargetBpm={(targetBpm) => setSetConfig({ targetBpm })}
+        latencyOffsetMs={latencyOffsetMs}
+        lastLatencyCheck={lastLatencyCheck}
+        isCheckingLatency={isCheckingLatency}
+        onRunLatencyCheck={runLatencyCheck}
+        onStartSet={confirmAndStartSet}
+        onCancel={() => setSetupOpen(false)}
+      />
 
       {/* Saved sessions modal */}
       <Modal
@@ -397,21 +434,19 @@ export default function EntranceScreen() {
         onRequestClose={() => setSessionsOpen(false)}
       >
         <View style={styles.settingsOverlay}>
-          <View style={styles.settingsCard}>
-            {isNative && (
-              <BlurView intensity={50} tint="dark" style={StyleSheet.absoluteFill} />
-            )}
+          <FaceplateShell style={styles.settingsCard}>
             <Text
               style={[
                 styles.settingsTitle,
-                { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide },
+                { fontFamily: font.thin, color: BLUE, letterSpacing: tracking.wide },
               ]}
             >
               saved sessions
             </Text>
+            <MoonpondLockup centered />
             {Platform.OS === "web" && (
               <Text style={[styles.sessionsEmpty, { fontFamily: font.light, color: colors.mutedForeground, marginTop: -4 }]}>
-                sessions don't survive page reload on web — export your project for durable storage
+                takes persist in local browser opfs storage — export wav or video for permanent archival
               </Text>
             )}
             {loops.length > 0 && (
@@ -476,13 +511,13 @@ export default function EntranceScreen() {
               <Text
                 style={[
                   styles.settingsDoneText,
-                  { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide },
+                  { fontFamily: font.thin, color: colors.primary, letterSpacing: tracking.wide },
                 ]}
               >
                 done
               </Text>
             </TouchableOpacity>
-          </View>
+          </FaceplateShell>
         </View>
       </Modal>
 
@@ -493,25 +528,28 @@ export default function EntranceScreen() {
           contentStyle,
         ]}
       >
-        {/* Wordmark */}
+        {/* Wordmark — tracked uppercase header glow per blue-glow directive */}
         <Animated.View style={[styles.wordmarkBlock, wordmarkStyle]}>
           <Text
             style={[
               styles.wordmark,
               {
                 fontFamily: font.thin,
-                color: colors.foreground,
-                letterSpacing: 8,
+                color: BLUE,
+                letterSpacing: 7,
               },
             ]}
           >
             LOOPLAYER
           </Text>
+          <View style={styles.tagPill}>
+            <Text style={styles.tagPillText}>BLUE GLOW · HEAVY METALLIC · LOOP CONSOLE</Text>
+          </View>
           <LinearGradient
             colors={[
-              "rgba(212,168,75,0)",
-              "rgba(212,168,75,0.9)",
-              "rgba(212,168,75,0)",
+              "rgba(111,180,206,0)",
+              "rgba(111,180,206,0.85)",
+              "rgba(111,180,206,0)",
             ]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
@@ -521,109 +559,98 @@ export default function EntranceScreen() {
 
         <View style={styles.spacer} />
 
-        {/* Intro instructions — static column, fades in and stays until a choice is made */}
+        {/* Machined faceplate + recessed core plate */}
         <Animated.View
           pointerEvents="none"
-          style={[
-            styles.glassCard,
-            {
-              backgroundColor: isNative
-                ? "rgba(18,24,36,0.30)"
-                : "rgba(18,24,36,0.55)",
-            },
-            stepsStyle,
-          ]}
+          style={[{ width: "100%" }, stepsStyle]}
         >
-          {isNative && (
-            <BlurView intensity={48} tint="dark" style={StyleSheet.absoluteFill} />
-          )}
-          <LinearGradient
-            colors={["rgba(245,240,232,0.12)", "rgba(245,240,232,0)"]}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 0.5 }}
-            pointerEvents="none"
-            style={styles.cardSheen}
-          />
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.mutedForeground, fontFamily: font.light },
-            ]}
-          >
-            GETTING STARTED
-          </Text>
-          <View style={styles.stepsColumn}>
-            {INTRO_STEPS.map((step, i) => (
-              <View key={step.n}>
-                {i > 0 && <View style={styles.stepDivider} />}
-                <View style={styles.stepRow}>
-                  <Text
-                    style={[
-                      styles.stepNum,
-                      { color: colors.primary, fontFamily: font.mono },
-                    ]}
-                  >
-                    {step.n}
-                  </Text>
-                  <View style={styles.stepBody}>
-                    <Text
-                      style={[
-                        styles.stepTitle,
-                        {
-                          color: colors.foreground,
-                          fontFamily: font.light,
-                          letterSpacing: tracking.wide,
-                        },
-                      ]}
-                    >
-                      {step.title}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.stepDetail,
-                        {
-                          color: colors.mutedForeground,
-                          fontFamily: font.light,
-                        },
-                      ]}
-                    >
-                      {step.detail}
-                    </Text>
+          <FaceplateShell style={styles.glassCard}>
+            <MoonpondCorePlate
+              nickname="build the groove"
+              technicalTitle="GETTING STARTED — record, layer, export"
+            >
+              <Text
+                style={[
+                  styles.eyebrow,
+                  { color: colors.mutedForeground, fontFamily: font.light },
+                ]}
+              >
+                getting started
+              </Text>
+              <View style={styles.stepsColumn}>
+                {INTRO_STEPS.map((step, i) => (
+                  <View key={step.n}>
+                    {i > 0 && <View style={styles.stepDivider} />}
+                    <View style={styles.stepRow}>
+                      <Text
+                        style={[
+                          styles.stepNum,
+                          { color: step.chip, fontFamily: font.mono },
+                        ]}
+                      >
+                        {step.n}
+                      </Text>
+                      <View style={styles.stepBody}>
+                        <Text
+                          style={[
+                            styles.stepTitle,
+                            {
+                              color: colors.foreground,
+                              fontFamily: font.light,
+                              letterSpacing: tracking.wide,
+                            },
+                          ]}
+                        >
+                          {step.title}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.stepDetail,
+                            {
+                              color: colors.mutedForeground,
+                              fontFamily: font.light,
+                            },
+                          ]}
+                        >
+                          {step.detail}
+                        </Text>
+                      </View>
+                    </View>
                   </View>
-                </View>
+                ))}
               </View>
-            ))}
-          </View>
+            </MoonpondCorePlate>
+          </FaceplateShell>
         </Animated.View>
 
         <View style={styles.spacer} />
 
-        {/* Button column — both options stay visible beneath the steps */}
+        {/* Button column — cobalt blue-glow metallic controls */}
         <Animated.View style={[styles.buttonColumn, actionsStyle]}>
           <TouchableOpacity
-            onPress={goToCamera}
+            onPress={openSetSetup}
             style={styles.mainBtn}
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel="Create a new loop"
           >
             <LinearGradient
-              colors={["#E6C166", "#C99B3E"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
+              colors={[BLUE_DEEP, BLUE]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
               style={StyleSheet.absoluteFill}
             />
             <Ionicons
               name="add-circle-outline"
               size={22}
-              color={colors.primaryForeground}
+              color={ON_TEXT}
             />
             <Text
               style={[
                 styles.mainBtnText,
                 {
                   fontFamily: font.thin,
-                  color: colors.primaryForeground,
+                  color: ON_TEXT,
                   letterSpacing: tracking.wide,
                 },
               ]}
@@ -732,8 +759,8 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 21,
     borderWidth: 1,
-    borderColor: "rgba(245,240,232,0.14)",
-    backgroundColor: "rgba(245,240,232,0.05)",
+    borderColor: METAL.line,
+    backgroundColor: "rgba(14,59,110,0.22)",
     alignItems: "center",
     justifyContent: "center",
     zIndex: 30,
@@ -742,22 +769,22 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(10,13,20,0.55)",
+    backgroundColor: "rgba(7,9,13,0.82)",
     padding: 32,
   },
   settingsCard: {
     width: "100%",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "rgba(245,240,232,0.14)",
-    backgroundColor: "rgba(18,24,36,0.85)",
-    overflow: "hidden",
-    padding: 22,
-    gap: 18,
+    maxWidth: 420,
+    padding: 24,
+    gap: 14,
   },
   settingsTitle: {
-    fontSize: 15,
+    fontSize: 16,
     textAlign: "center",
+    textTransform: "lowercase",
+    textShadowColor: "rgba(111,180,206,0.7)",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 14,
   },
   settingsRow: {
     flexDirection: "row",
@@ -791,7 +818,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    backgroundColor: "rgba(245,240,232,0.04)",
+    backgroundColor: METAL.coreBg,
   },
   sessionMeta: {
     flex: 1,
@@ -820,16 +847,35 @@ const styles = StyleSheet.create({
 
   wordmarkBlock: {
     alignItems: "center",
+    gap: 8,
   },
   wordmark: {
-    fontSize: 16,
-    letterSpacing: 8,
+    fontSize: 20,
+    fontWeight: "100",
+    letterSpacing: 7,
+    textShadowColor: "rgba(111,180,206,0.7)",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 18,
+  },
+  tagPill: {
+    borderWidth: 1,
+    borderColor: METAL.line,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    backgroundColor: "rgba(14,59,110,0.22)",
+  },
+  tagPillText: {
+    fontFamily: font.thin,
+    fontSize: 10,
+    letterSpacing: 1.6,
+    color: BLUE,
   },
   wordmarkRule: {
     width: 92,
     height: 1.5,
     borderRadius: 1,
-    marginTop: 14,
+    marginTop: 4,
   },
 
   spacer: {
@@ -838,25 +884,13 @@ const styles = StyleSheet.create({
 
   glassCard: {
     width: "100%",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "rgba(245,240,232,0.12)",
-    overflow: "hidden",
-    paddingVertical: 22,
-    paddingHorizontal: 24,
-  },
-  cardSheen: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 56,
+    padding: 20,
   },
   eyebrow: {
     fontSize: 10,
-    letterSpacing: 3,
-    textAlign: "center",
-    marginBottom: 10,
+    letterSpacing: 2.6,
+    textTransform: "lowercase",
+    marginBottom: 8,
   },
   stepsColumn: {
     gap: 0,
@@ -878,9 +912,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stepTitle: {
-    fontSize: 16,
-    letterSpacing: 3,
-    textTransform: "uppercase",
+    fontSize: 15,
+    letterSpacing: 2.5,
+    textTransform: "lowercase",
     marginBottom: 4,
   },
   stepDetail: {
@@ -890,7 +924,7 @@ const styles = StyleSheet.create({
   },
   stepDivider: {
     height: 1,
-    backgroundColor: "rgba(245,240,232,0.08)",
+    backgroundColor: METAL.coreBorder,
     marginLeft: 46,
   },
 
@@ -919,13 +953,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
-    paddingVertical: 18,
-    borderRadius: 18,
+    paddingVertical: 17,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BLUE,
     overflow: "hidden",
+    shadowColor: BLUE,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
   },
   mainBtnText: {
     fontSize: 16,
     letterSpacing: 3,
+    textTransform: "lowercase",
   },
   secBtn: {
     flexDirection: "row",
@@ -935,8 +976,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(245,240,232,0.14)",
-    backgroundColor: "rgba(245,240,232,0.05)",
+    borderColor: METAL.line,
+    backgroundColor: "rgba(14,59,110,0.22)",
     overflow: "hidden",
   },
   secBtnText: {

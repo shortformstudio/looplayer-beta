@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Dimensions,
   PanResponder,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import Animated, {
@@ -24,9 +25,7 @@ import { font, tracking } from "@/constants/typography";
 import { clampBracketStart, formatTime, nudgeBracket } from "@/lib/loopModel";
 import WaveformBars from "@/components/WaveformBars";
 
-const { width: SCREEN_W } = Dimensions.get("window");
 const PAD = 24;
-const WAVEFORM_W = SCREEN_W - PAD * 2;
 
 /** Coarse, uncluttered readout — integer seconds. */
 interface TimelineBrowserProps {
@@ -51,6 +50,8 @@ interface TimelineBrowserProps {
    *  by onBracketChange instead of internal state (shared with EnvelopeDock). */
   bracketStartMs?: number;
   onBracketChange?: (ms: number) => void;
+  /** When true, renders a compact audio audition deck instead of a tall black video canvas. */
+  audioOnly?: boolean;
   onConfirm: (bracketStartMs: number, volume: number) => void;
   onDiscard: () => void;
 }
@@ -69,10 +70,15 @@ export default function TimelineBrowser({
   syncWithClock = false,
   bracketStartMs: bracketStartMsProp,
   onBracketChange,
+  audioOnly = false,
   onConfirm,
   onDiscard,
 }: TimelineBrowserProps) {
   const colors = useColors();
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const waveformW = Math.max(120, screenW - PAD * 2);
+  const waveformWRef = useRef(waveformW);
+  waveformWRef.current = waveformW;
   const playerRef = useRef<VideoPlayer | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -135,7 +141,7 @@ export default function TimelineBrowser({
     onPlayingChange: setIsPlaying,
     onTimeUpdate: (curMs, p) => {
       videoPosRef.current = curMs;
-      playheadX.value = (curMs / Math.max(1, safeDuration)) * WAVEFORM_W;
+      playheadX.value = (curMs / Math.max(1, safeDuration)) * waveformWRef.current;
 
       if (syncWithClock || seekingRef.current) return;
       const endMs = (bracketPosRef.current + bracketRatio) * safeDuration;
@@ -228,7 +234,7 @@ export default function TimelineBrowser({
           const maxPos = 1 - bracketRatioRef.current;
           const next = Math.max(
             0,
-            Math.min(maxPos, startPosRef.current + gs.dx / WAVEFORM_W)
+            Math.min(maxPos, startPosRef.current + gs.dx / Math.max(1, waveformWRef.current))
           );
           const nextMs = next * safeDurationRef.current;
           applyBracketRef.current(nextMs);
@@ -292,8 +298,8 @@ export default function TimelineBrowser({
     [setVolume]
   );
 
-  const bracketPx = bracketPos * WAVEFORM_W;
-  const bracketW = bracketRatio * WAVEFORM_W;
+  const bracketPx = bracketPos * waveformW;
+  const bracketW = bracketRatio * waveformW;
   const volPct = Math.round(volume * 100);
 
   // Single-flight guard — prevent double-tap duplicate confirm. (G19)
@@ -302,50 +308,71 @@ export default function TimelineBrowser({
     onConfirm(bracketStartMs, volume);
   });
 
+  const videoPreviewH = audioOnly ? 96 : Math.min(screenW * 0.46, Math.max(120, screenH * 0.28));
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Video preview */}
-      <View style={[styles.video, { height: SCREEN_W * 0.46 }]}>
+      {/* Video / Audio audition preview */}
+      <View
+        style={[
+          styles.video,
+          {
+            height: videoPreviewH,
+            backgroundColor: audioOnly ? colors.cardAlt : "#07090d",
+            borderBottomWidth: audioOnly ? StyleSheet.hairlineWidth : 0,
+            borderBottomColor: colors.border,
+          },
+        ]}
+      >
         {isReady && playerRef.current ? (
           <VideoView
             player={playerRef.current}
-            style={StyleSheet.absoluteFill}
+            style={audioOnly ? { position: "absolute", width: 1, height: 1, opacity: 0 } : StyleSheet.absoluteFill}
             contentFit="cover"
             nativeControls={false}
           />
         ) : null}
         {!syncWithClock && (
           <TouchableOpacity
+            testID="browser-play-pause"
             onPress={togglePlay}
-            style={[styles.playBtn, { backgroundColor: colors.overlay }]}
+            style={[styles.playBtn, { backgroundColor: colors.overlay, borderWidth: 1, borderColor: colors.border }]}
+            accessibilityRole="button"
+            accessibilityLabel={isPlaying ? "Pause preview" : "Play preview"}
           >
             <Ionicons name={isPlaying ? "pause" : "play"} size={26} color={colors.onDark} />
           </TouchableOpacity>
         )}
         <View style={[styles.badge, { backgroundColor: colors.overlay }]}>
           <Text style={[styles.badgeText, { fontFamily: font.thin, color: colors.primary }]}>
-            Layer {loopNumber} · {formatTime(masterDuration)}
-            {syncWithClock ? " · SYNCED" : ""}
+            layer {loopNumber} · {formatTime(masterDuration)}
+            {syncWithClock ? " · synced" : audioOnly ? " · audio" : ""}
           </Text>
         </View>
       </View>
 
-      {/* Timeline */}
+      {/* Scrollable Timeline & Action body — fits small phones (SE 320x568) and landscape */}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
       <View style={styles.section}>
         <Text style={[styles.sectionLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>
-          FULL RECORDING
+          full recording
         </Text>
         <Text style={[styles.instruction, { fontFamily: font.thin, color: colors.mutedForeground }]}>
           {syncWithClock
-            ? "Step the bracket one beat at a time — every layer keeps looping"
-            : "Slide the bracket to choose your section"}
+            ? "step the bracket one beat at a time — every layer keeps looping"
+            : "slide the bracket to choose your section"}
         </Text>
 
         {/* Waveform + bracket */}
         <View style={{ position: "relative", height: 72 }} {...pan.panHandlers}>
           <WaveformBars
             data={waveformData}
-            width={WAVEFORM_W}
+            width={waveformW}
             height={72}
             startRatio={0}
             endRatio={0}
@@ -389,7 +416,7 @@ export default function TimelineBrowser({
             <View style={{ marginLeft: -bracketPx }}>
               <WaveformBars
                 data={waveformData}
-                width={WAVEFORM_W}
+                width={waveformW}
                 height={72}
                 startRatio={bracketPos}
                 endRatio={bracketPos + bracketRatio}
@@ -423,7 +450,7 @@ export default function TimelineBrowser({
             <Ionicons name="chevron-back" size={20} color={colors.foreground} />
           </TouchableOpacity>
           <Text style={[styles.arrowLabel, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
-            SECTION {sectionIndex} OF {maxSections}
+            section {sectionIndex} of {maxSections}
           </Text>
           <TouchableOpacity
             onPress={() => stepBracket(1)}
@@ -453,24 +480,24 @@ export default function TimelineBrowser({
             </View>
           </View>
           <Text style={[styles.volumeLabel, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-            LAYER VOLUME
+            layer volume
           </Text>
         </View>
 
         {/* Readout — coarse, uncluttered */}
         <View style={[styles.timeRow, { backgroundColor: colors.cardAlt }]}>
           <View style={styles.timeCell}>
-            <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>START</Text>
+            <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>start</Text>
             <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.foreground }]}>{formatTime(bracketStartMs)}</Text>
           </View>
           <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
           <View style={styles.timeCell}>
-            <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>END</Text>
+            <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>end</Text>
             <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.foreground }]}>{formatTime(Math.min(bracketEndMs, duration))}</Text>
           </View>
           <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
           <View style={styles.timeCell}>
-            <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>TIME</Text>
+            <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>time</Text>
             <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.primary }]}>{formatTime(masterDuration)}</Text>
           </View>
         </View>
@@ -493,17 +520,18 @@ export default function TimelineBrowser({
           disabled={takeInvalid}
         >
           <Text style={[styles.btnPriTxt, { fontFamily: font.thin, color: colors.primaryForeground }]}>
-            {confirmLabel ?? `Add Layer ${loopNumber}`}
+            {(confirmLabel ?? `add layer ${loopNumber}`).toLowerCase()}
           </Text>
         </TouchableOpacity>
       </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  video: { width: "100%", backgroundColor: "#000", alignItems: "center", justifyContent: "center" },
+  video: { width: "100%", backgroundColor: "#07090d", alignItems: "center", justifyContent: "center" },
   playBtn: { width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute", bottom: 12, right: 12,
@@ -530,7 +558,7 @@ const styles = StyleSheet.create({
     left: 0,
     width: 2,
     borderRadius: 1,
-    backgroundColor: "#E2483D",
+    backgroundColor: "#6fb4ce",
   },
   arrowRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 18, paddingVertical: 2 },
   arrowBtn: {

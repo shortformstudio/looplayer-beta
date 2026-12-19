@@ -515,4 +515,72 @@ describe("reduceLoopIntent", () => {
     expect(result.state.phase).toBe("playing");
     expect(result.state.loops).toHaveLength(1);
   });
+
+  // ── 18. Freeplay workflow mode tests ──────────────────────────────────
+  it("allows direct START_RECORDING from playing in freeplay mode and pauses the clock", () => {
+    const prev = idleState({
+      phase: "playing",
+      transport: "running",
+      loops: [makeLoop()],
+      masterDuration: 3000,
+    });
+    const result = reduceLoopIntent(
+      { type: "START_RECORDING", freeplay: true },
+      prev,
+      4,
+      true
+    );
+    expect(result.rejected).toBeUndefined();
+    expect(result.state.phase).toBe("recording");
+    expect(result.state.transport).toBe("paused");
+    expect(result.effects).toContainEqual({ type: "STOP_CLOCK" });
+  });
+
+  it("routes first-take RECORDING_COMPLETE in freeplay mode to trimming with pendingLoop", () => {
+    const prev = idleState({ phase: "recording", masterDuration: null });
+    const result = reduceLoopIntent(
+      {
+        type: "RECORDING_COMPLETE",
+        uri: "file:///free1.m4a",
+        durationMs: 4000,
+        rawDuration: 3950,
+        waveformData: [0.2, 0.5],
+        workflowMode: "freeplay",
+      },
+      prev,
+      4,
+      false
+    );
+    expect(result.rejected).toBeUndefined();
+    expect(result.state.phase).toBe("trimming");
+    expect(result.state.loops).toHaveLength(0);
+    expect(result.state.pendingLoop?.duration).toBe(3950);
+  });
+
+  it("routes subsequent RECORDING_COMPLETE in freeplay mode to browsing for modular trim/audition", () => {
+    const prev = idleState({
+      phase: "recording",
+      loops: [makeLoop()],
+      masterDuration: 3000,
+    });
+    const result = reduceLoopIntent(
+      {
+        type: "RECORDING_COMPLETE",
+        uri: "file:///free2.m4a",
+        durationMs: 5000,
+        rawDuration: 4900,
+        waveformData: [0.4, 0.7],
+        workflowMode: "freeplay",
+      },
+      prev,
+      4,
+      true
+    );
+    expect(result.rejected).toBeUndefined();
+    expect(result.state.phase).toBe("browsing");
+    expect(result.state.transport).toBe("paused");
+    expect(result.state.loops).toHaveLength(1);
+    expect(result.state.pendingLoop?.duration).toBe(4900);
+    expect(result.effects).toContainEqual({ type: "STOP_CLOCK" });
+  });
 });

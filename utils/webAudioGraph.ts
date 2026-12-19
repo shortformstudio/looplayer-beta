@@ -58,9 +58,18 @@ interface GraphState {
   master: GainNode | null;
   impulse: AudioBuffer | null;
   layers: Map<string, GraphLayer>;
+  lastMasterVolume: number;
+  masterDucked: boolean;
 }
 
-const state: GraphState = { ctx: null, master: null, impulse: null, layers: new Map() };
+const state: GraphState = {
+  ctx: null,
+  master: null,
+  impulse: null,
+  layers: new Map(),
+  lastMasterVolume: 0.85,
+  masterDucked: false,
+};
 
 export function isWebAudioAvailable(): boolean {
   if (typeof window === "undefined") return false;
@@ -68,6 +77,19 @@ export function isWebAudioAvailable(): boolean {
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   return !!Ctor;
+}
+
+/**
+ * Hardware output latency reported by Web Audio (baseLatency + outputLatency), in ms.
+ */
+export function getWebOutputLatencyMs(): number {
+  const ctx = ensureGraph();
+  if (!ctx) return 0;
+  const base = Number.isFinite(ctx.baseLatency) ? ctx.baseLatency : 0;
+  const out = Number.isFinite((ctx as AudioContext & { outputLatency?: number }).outputLatency)
+    ? ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0)
+    : 0;
+  return Math.max(0, (base + out) * 1000);
 }
 
 /** Create (lazily) and resume the shared graph context. Call from a user
@@ -80,7 +102,7 @@ export function ensureGraph(): AudioContext | null {
   if (!Ctor) return null;
   if (!state.ctx) {
     try {
-      state.ctx = new Ctor();
+      state.ctx = new Ctor({ latencyHint: "interactive" });
       state.master = state.ctx.createGain();
       state.master.gain.value = 1;
       state.master.connect(state.ctx.destination);
@@ -200,12 +222,30 @@ export function setMixGain(id: string, v: number): void {
   }
 }
 
-/** Smooth master gain — the monitor volume. */
+  /** Smooth master gain — the monitor volume. */
 export function setMixMaster(v: number): void {
   const ctx = state.ctx;
   if (!ctx || !state.master) return;
+  const safeV = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.85;
+  state.lastMasterVolume = safeV;
+  if (state.masterDucked) return;
   try {
-    state.master.gain.setTargetAtTime(Math.max(0, Math.min(1, v)), ctx.currentTime, 0.015);
+    state.master.gain.setTargetAtTime(safeV, ctx.currentTime, 0.015);
+  } catch {
+    /* graph gone */
+  }
+}
+
+/** Temporarily duck the playing loop mix to silence during an acoustic latency check
+ *  so playing loops never contaminate the 4-pulse Goertzel loopback measurement! */
+export function setMasterDuckForCalibration(ducked: boolean): void {
+  const ctx = state.ctx;
+  state.masterDucked = ducked;
+  if (!ctx || !state.master) return;
+  try {
+    const target = ducked ? 0 : state.lastMasterVolume;
+    state.master.gain.cancelScheduledValues(ctx.currentTime);
+    state.master.gain.setTargetAtTime(target, ctx.currentTime, 0.008);
   } catch {
     /* graph gone */
   }
@@ -242,7 +282,29 @@ export function setLayerFx(id: string, fx: LayerFx | null | undefined): void {
   const layer = state.layers.get(id);
   if (!ctx || !state.master || !layer) return;
   const want = fx && fx.preset !== "dry" ? fx : null;
-  if (want === layer.fx) return;
+  const prev = layer.fx;
+
+  // Same topology preset -> update AudioParams smoothly in place (0 clicks, 0 convolver GC churn!)
+  if (want && prev && want.preset === prev.preset && layer.fxNodes.filter) {
+    layer.fx = want;
+    const t = ctx.currentTime;
+    const filterHz = Math.max(80, Math.min(20000, want.filterHz ?? 3200));
+    const mix = Math.max(0, Math.min(1, want.mix ?? 0.45));
+    const delaySec = Math.max(0.01, Math.min(1.95, (want.delayMs ?? 260) / 1000));
+    const fb = Math.max(0, Math.min(0.9, want.feedback ?? 0.42));
+    try {
+      layer.fxNodes.filter.frequency.setTargetAtTime(filterHz, t, 0.018);
+      if (layer.fxNodes.delay) layer.fxNodes.delay.delayTime.setTargetAtTime(delaySec, t, 0.025);
+      if (layer.fxNodes.feedback) layer.fxNodes.feedback.gain.setTargetAtTime(fb, t, 0.018);
+      if (layer.fxNodes.delayGain) layer.fxNodes.delayGain.gain.setTargetAtTime(mix, t, 0.018);
+      if (layer.fxNodes.wet) layer.fxNodes.wet.gain.setTargetAtTime(mix, t, 0.018);
+    } catch {
+      /* param schedule fallback */
+    }
+    return;
+  }
+  if (!want && !prev) return;
+
   layer.fx = want;
   clearFxNodes(layer);
   if (!want) return;

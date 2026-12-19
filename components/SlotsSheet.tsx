@@ -67,15 +67,15 @@ export default function SlotsSheet({ visible, onClose }: SlotsSheetProps) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={[styles.sheet, { backgroundColor: colors.background }]}>
+        <View style={[styles.sheet, { backgroundColor: "#141a1d", borderTopWidth: 1, borderTopColor: colors.line }]}>
           <View style={styles.handle} />
           <Text
             style={[
               styles.title,
-              { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide },
+              { fontFamily: font.thin, color: colors.primary, letterSpacing: tracking.wide },
             ]}
           >
-            SONG SLOTS
+            song slots
           </Text>
           <Text style={[styles.sub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
             five memory slots · loading a slot halts the loop and mounts the saved one
@@ -164,27 +164,30 @@ export default function SlotsSheet({ visible, onClose }: SlotsSheetProps) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
+    width: "100%",
+    height: "100%",
+    backgroundColor: "rgba(7,9,13,0.78)",
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: 24,
-    gap: 10,
+    paddingBottom: 20,
+    maxHeight: "82%",
+    gap: 8,
   },
   handle: {
     width: 36,
     height: 3,
     borderRadius: 2,
     alignSelf: "center",
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: "rgba(111,180,206,0.35)",
   },
   title: { fontSize: 13, textAlign: "center" },
   sub: { fontSize: 11, textAlign: "center", lineHeight: 15 },
-  list: { maxHeight: 320 },
+  list: { maxHeight: 280, flexGrow: 0 },
   row: {
     flexDirection: "row",
     alignItems: "center",

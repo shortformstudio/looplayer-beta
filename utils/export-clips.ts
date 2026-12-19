@@ -149,7 +149,7 @@ async function renderCompositeAudioOffline(
 
   const sampleRate = 48000;
   const length = Math.max(1, Math.ceil((masterDuration / 1000) * sampleRate));
-  const ctx = new OfflineCtor(1, length, sampleRate);
+  const ctx = new OfflineCtor(2, length, sampleRate);
 
   for (const loop of loops) {
     const uri = loop.fullRecordingUri || loop.videoUri;
@@ -437,6 +437,51 @@ async function runCompositeFrames(
 /* ───────────────────────── per-layer clips (web) ─────────────────────── */
 
 async function trimClipOnWeb(loop: Loop): Promise<ExportedClip> {
+  // Audio-only layer stem export fallback: if the take is pure audio (WAV / WebM
+  // audio with 0 video tracks), slice the exact [startTrim, endTrim] phrase into
+  // a lossless 48 kHz stereo WAV stem via Web Audio instead of failing <video>.captureStream()!
+  const exportAudioStem = async (): Promise<ExportedClip> => {
+    const AudioContextCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) {
+      throw new Error("Web Audio is required to export audio stems.");
+    }
+    const ctx = new AudioContextCtor();
+    try {
+      const srcUri = loop.fullRecordingUri || loop.videoUri;
+      const data = await (await fetch(srcUri)).arrayBuffer();
+      const decoded = await ctx.decodeAudioData(data);
+      const sr = decoded.sampleRate;
+      const numCh = Math.min(2, Math.max(1, decoded.numberOfChannels));
+      const startMs = Math.max(0, Math.min(loop.startTrim, decoded.duration * 1000));
+      const endMs = Math.max(startMs + 50, Math.min(loop.endTrim, decoded.duration * 1000));
+      const startFrame = Math.floor((startMs / 1000) * sr);
+      const endFrame = Math.min(decoded.length, Math.ceil((endMs / 1000) * sr));
+      const outLen = Math.max(1, endFrame - startFrame);
+      const trimmed = ctx.createBuffer(numCh, outLen, sr);
+      const vol = loop.muted ? 0 : (loop.volume ?? 1);
+      for (let c = 0; c < numCh; c++) {
+        const srcCh = decoded.getChannelData(c);
+        const dstCh = trimmed.getChannelData(c);
+        for (let i = 0; i < outLen; i++) {
+          dstCh[i] = srcCh[startFrame + i] * vol;
+        }
+      }
+      const wavBlob = encodeAudioBufferWav(trimmed);
+      return {
+        layerIndex: loop.layerIndex,
+        fileName: `Layer ${loop.layerIndex + 1}.wav`,
+        mimeType: "audio/wav",
+        uri: URL.createObjectURL(wavBlob),
+        windowMs: [startMs, endMs],
+        untrimmed: false,
+      };
+    } finally {
+      ctx.close().catch(() => {});
+    }
+  };
+
   const video = document.createElement("video");
   video.src = loop.videoUri;
   video.preload = "auto";
@@ -446,19 +491,17 @@ async function trimClipOnWeb(loop: Loop): Promise<ExportedClip> {
 
   try {
     await waitFor(video, "loadedmetadata");
+    if (!video.videoWidth || !video.videoHeight) {
+      return await exportAudioStem();
+    }
     const startMs = Math.max(0, Math.min(loop.startTrim, loop.duration));
     const endMs = Math.max(startMs + 50, Math.min(loop.endTrim, loop.duration));
     await seekTo(video, startMs);
 
     const mimeType = getSupportedMimeType();
     const stream = captureStreamOf(video);
-    if (!stream) {
-      throw new Error(
-        "This browser cannot capture trimmed video. Use a recent Chrome, Edge, or Safari."
-      );
-    }
-    if (stream.getVideoTracks().length === 0) {
-      throw new Error("The trimmed clip produced no video track.");
+    if (!stream || stream.getVideoTracks().length === 0) {
+      return await exportAudioStem();
     }
 
     const mediaRecorder = new MediaRecorder(stream, {
@@ -545,11 +588,12 @@ export async function exportCompositeOnNative(
   // Engine path — only resolvable in a build that bundles the native module.
   try {
     const { renderCompositionNative } = await import("@/modules/looplayer-engine");
-    const rendered = await renderCompositionNative(JSON.stringify(manifest));
+      const rendered = await renderCompositionNative(JSON.stringify(manifest));
     if (rendered?.uri) {
+      const isAudioOnlyFile = rendered.uri.toLowerCase().endsWith(".m4a");
       return {
-        fileName: "Looplayer Composition.mp4",
-        mimeType: "video/mp4",
+        fileName: isAudioOnlyFile ? "Looplayer Composition.m4a" : "Looplayer Composition.mp4",
+        mimeType: isAudioOnlyFile ? "audio/mp4" : "video/mp4",
         uri: rendered.uri,
         windowMs: [0, masterDuration],
         layerCount: ordered.length,

@@ -3,7 +3,7 @@ import { LoopClockProvider } from "./LoopClockProvider";
 import { LoopPersistenceProvider } from "./LoopPersistenceProvider";
 import { LoopStateProvider, useLoopState } from "./LoopStateProvider";
 
-export type { Loop, Phase, PendingLoop, TrackPatch, SavedSession } from "@/lib/loopTypes";
+export type { Loop, Phase, PendingLoop, TrackPatch, SavedSession, SetConfig, RecordingWorkflowMode } from "@/lib/loopTypes";
 
 interface LoopContextType {
   loops: import("@/lib/loopTypes").Loop[];
@@ -20,14 +20,25 @@ interface LoopContextType {
   setMonitorOn: (v: boolean) => void;
   metronomeOn: boolean;
   setMetronomeOn: (v: boolean) => void;
+  setConfig: import("@/lib/loopTypes").SetConfig;
+  setSetConfig: (patch: Partial<import("@/lib/loopTypes").SetConfig>) => void;
+  latencyOffsetMs: number;
+  setLatencyOffsetMs: (ms: number) => void;
+  lastLatencyCheck: import("@/utils/latencyCalibration").LatencyCheckResult | null;
+  isCheckingLatency: boolean;
+  runLatencyCheck: () => Promise<import("@/utils/latencyCalibration").LatencyCheckResult>;
+  getRecordingBoundaryOffset: () => number | null;
+  canUndo: boolean;
+  undoLabel: string | null;
+  undoLastAction: () => void;
   maxLoops: number;
   beatsPerLoop: number;
   lockBeatsPerLoop: (b: number) => void;
   setBeatsPerLoop: (b: number) => void;
-  armRecording: () => boolean;
+  armRecording: (seedMasterDurationMs?: number) => boolean;
   disarmRecording: () => void;
   extendDisarmTimer: () => void;
-  startRecording: () => void;
+  startRecording: (freeplay?: boolean) => void;
   /** Re-anchor a live take to the recorder's true capture instant. */
   stampCaptureStart: (atMs: number) => void;
   stopAndMeasure: () => number;
@@ -37,7 +48,9 @@ interface LoopContextType {
     durationMs: number,
     rawUri: string,
     rawDuration: number,
-    analysis?: import("@/utils/audio-analysis").AudioAnalysis
+    analysis?: Partial<import("@/utils/audio-analysis").AudioAnalysis>,
+    boundaryOffsetOverride?: number,
+    storagePath?: string
   ) => void;
   confirmLoop: (startTrim: number, endTrim: number) => void;
   confirmBracket: (bracketStartMs?: number, volume?: number) => void;

@@ -20,12 +20,24 @@ export type Transport = "running" | "paused";
 // ── Intents ──────────────────────────────────────────────────────────────
 
 export type LoopIntent =
-  | { type: "ARM" }
+  | { type: "ARM"; seedMasterDurationMs?: number }
   | { type: "DISARM" }
-  | { type: "START_RECORDING" }
+  | { type: "START_RECORDING"; freeplay?: boolean }
   | { type: "STOP_RECORDING"; durationMs: number }
   | { type: "RECORDING_FAILED" }
-  | { type: "RECORDING_COMPLETE"; uri: string; durationMs: number; rawUri?: string; rawDuration?: number; detectedBpm?: number | null; waveformData?: number[]; boundaryOffsetMs?: number }
+  | {
+      type: "RECORDING_COMPLETE";
+      uri: string;
+      durationMs: number;
+      rawUri?: string;
+      rawDuration?: number;
+      detectedBpm?: number | null;
+      waveformData?: number[];
+      boundaryOffsetMs?: number;
+      workflowMode?: "guided" | "freeplay";
+      firstTransientMs?: number;
+      storagePath?: string;
+    }
   | { type: "LOCK_MASTER" }
   | { type: "CONFIRM_TRIM"; startTrim: number; endTrim: number }
   | { type: "CONFIRM_BRACKET"; bracketStartMs: number; volume?: number }
@@ -40,7 +52,14 @@ export type LoopIntent =
   | { type: "MOVE_LOOP"; id: string; direction: -1 | 1 }
   | { type: "DUPLICATE_LOOP"; id: string }
   | { type: "TOGGLE_PLAYBACK" }
-  | { type: "RECOVER" };
+  | { type: "RECOVER" }
+  | {
+      type: "RESTORE_SNAPSHOT";
+      loops: Loop[];
+      masterDuration: number | null;
+      isMasterLocked: boolean;
+      phase: Phase;
+    };
 
 // ── Machine state ────────────────────────────────────────────────────────
 
@@ -66,7 +85,7 @@ export interface ReduceResult {
 }
 
 export type MachineEffect =
-  | { type: "START_CLOCK"; fromPositionMs: number }
+  | { type: "START_CLOCK"; fromPositionMs: number; keepRunningEpoch?: boolean }
   | { type: "STOP_CLOCK" }
   | { type: "SAVE_LOOPS"; loops: Loop[] }
   | { type: "SAVE_LOOPS_DEBOUNCED"; loops: Loop[] }
@@ -85,7 +104,12 @@ const DISARM_TIMEOUT_MS = 10_000;
 const MIN_WINDOW_MS = 250;
 
 /** Build a Loop from a pending take — shared by trim/bracket/auto paths. */
-export function makeLoop(pending: PendingLoop, start: number, end: number, layerIndex: number): Loop {
+export function makeLoop(
+  pending: PendingLoop & { storagePath?: string },
+  start: number,
+  end: number,
+  layerIndex: number
+): Loop {
   return {
     id: globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 9),
     videoUri: pending.uri,
@@ -100,6 +124,7 @@ export function makeLoop(pending: PendingLoop, start: number, end: number, layer
     fullRecordingUri: pending.fullRecordingUri ?? pending.uri,
     fullRecordingDuration: pending.fullRecordingDuration ?? pending.duration,
     bracketStartMs: start,
+    ...(pending.storagePath ? { storagePath: pending.storagePath } : {}),
   };
 }
 
@@ -115,7 +140,13 @@ function canArm(s: MachineState): boolean {
   );
 }
 
-function canStartRecording(s: MachineState): boolean {
+function canStartRecording(s: MachineState, freeplay = false): boolean {
+  if (freeplay) {
+    return (
+      (s.phase === "idle" || s.phase === "playing" || s.phase === "armed") &&
+      s.loops.length < MAX_LOOPS
+    );
+  }
   return s.phase === "armed" || (s.phase === "idle" && s.loops.length === 0);
 }
 
@@ -168,6 +199,16 @@ export function reduceLoopIntent(
   switch (intent.type) {
     // ── ARM ──────────────────────────────────────────────────────────
     case "ARM": {
+      // Layer 1 pre-set Target BPM count-in: seed masterDuration before checking canArm
+      if (
+        s.loops.length === 0 &&
+        s.masterDuration === null &&
+        intent.seedMasterDurationMs &&
+        intent.seedMasterDurationMs >= MIN_WINDOW_MS
+      ) {
+        s.masterDuration = intent.seedMasterDurationMs;
+        effects.push({ type: "SAVE_MASTER", duration: intent.seedMasterDurationMs });
+      }
       if (!canArm(s)) {
         if (s.loops.length >= MAX_LOOPS) {
           return { state: prev, rejected: `Max ${MAX_LOOPS} layers reached`, effects: [] };
@@ -208,17 +249,34 @@ export function reduceLoopIntent(
       }
       s.phase = s.loops.length > 0 ? "playing" : "idle";
       effects.push({ type: "CLEAR_DISARM_TIMER" });
+      if (s.loops.length === 0) {
+        // Disarming a Layer 1 pre-roll count-in parks back to blank idle
+        s.masterDuration = null;
+        s.isMasterLocked = false;
+        s.transport = "paused";
+        effects.push({ type: "STOP_CLOCK" });
+        effects.push({ type: "CLEAR_MASTER" });
+      }
       return { state: s, effects };
     }
 
     // ── START_RECORDING ──────────────────────────────────────────────
     case "START_RECORDING": {
-      if (!canStartRecording(s)) {
+      if (!canStartRecording(s, !!intent.freeplay)) {
+        if (s.loops.length >= MAX_LOOPS) {
+          return { state: prev, rejected: `Max ${MAX_LOOPS} layers reached`, effects: [] };
+        }
         return { state: prev, rejected: "Not armed", effects: [] };
       }
       s.phase = "recording";
       s.recordingDuration = 0;
       effects.push({ type: "CLEAR_DISARM_TIMER" });
+      if (intent.freeplay && clockRunning) {
+        // Freeplay records each layer individually in isolation — pause the
+        // stack while capturing so the performer has full modular control.
+        s.transport = "paused";
+        effects.push({ type: "STOP_CLOCK" });
+      }
       return { state: s, effects };
     }
 
@@ -269,18 +327,38 @@ export function reduceLoopIntent(
         measured > 0 && measured <= intent.durationMs * 2 + 2000
           ? Math.max(MIN_WINDOW_MS, measured)
           : Math.max(MIN_WINDOW_MS, intent.durationMs);
-      const pending: PendingLoop = {
+      const pending: PendingLoop & { storagePath?: string } = {
         uri: intent.uri,
         duration: fullDur,
         waveformData: intent.waveformData ?? [],
         fullRecordingUri: intent.rawUri ?? intent.uri,
         fullRecordingDuration: fullDur,
         detectedBpm: intent.detectedBpm ?? null,
+        ...(intent.storagePath ? { storagePath: intent.storagePath } : {}),
       };
+      if (intent.durationMs <= 0) {
+        effects.push({ type: "REVOKE_BLOB", uri: intent.uri });
+        s.phase = s.loops.length > 0 ? "playing" : "idle";
+        return { state: s, effects };
+      }
+
+      // Freeplay mode: open the modular clip trimmer / section browser after
+      // recording with full play/pause audition control before committing.
+      if (intent.workflowMode === "freeplay") {
+        s.pendingLoop = pending;
+        s.transport = "paused";
+        effects.push({ type: "STOP_CLOCK" });
+        s.phase = s.masterDuration === null ? "trimming" : "browsing";
+        return { state: s, effects };
+      }
+
       if (s.masterDuration === null) {
-        // First loop — bracket spans entire recording [0 → fullDur], master = that length.
-        // Playback begins immediately in its entirety with zero perceptible lag or modal interruptions.
-        const start = 0;
+        // First loop — snap startTrim to the first musical transient onset (if detected
+        // within [0..650ms] and leaves >= MIN_WINDOW_MS) so finger-leaving-screen dead air
+        // never shifts Beat 1 late!
+        const rawSnap = intent.firstTransientMs ?? 0;
+        const start =
+          rawSnap > 0 && fullDur - rawSnap >= MIN_WINDOW_MS ? Math.round(rawSnap) : 0;
         const end = fullDur;
         const loop = makeLoop(pending, start, end, 0);
         s.loops = [loop];
@@ -339,11 +417,14 @@ export function reduceLoopIntent(
       s.phase = "playing";
       s.transport = "running";
       effects.push({ type: "SAVE_LOOPS", loops: s.loops });
-      // Restart-together: re-anchor every layer to the loop head on each
-      // take. VideoLayers re-kickoff on the take nonce (syncKey) and seek
-      // from a fresh clock read, so the whole stack resumes as one
-      // downbeat instead of joining mid-cycle one by one.
-      effects.push({ type: "START_CLOCK", fromPositionMs: 0 });
+      // Continuous-groove commit: when the clock is already rolling during a
+      // guided overdub, keep the running master epoch unbroken so existing
+      // layers never stutter or rewind mid-bar when the new layer joins.
+      effects.push({
+        type: "START_CLOCK",
+        fromPositionMs: 0,
+        keepRunningEpoch: clockRunning,
+      });
       return { state: s, effects };
     }
 
@@ -714,6 +795,30 @@ export function reduceLoopIntent(
         detectedBpm: null,
       };
       s.phase = "trimming";
+      return { state: s, effects };
+    }
+
+    // ── RESTORE_SNAPSHOT (1-step Undo of take commit or layer delete) ──
+    case "RESTORE_SNAPSHOT": {
+      if (s.phase === "recording" || s.phase === "armed") {
+        return { state: prev, rejected: "Stop recording before undo", effects: [] };
+      }
+      s.loops = intent.loops.map((l, i) => ({ ...l, layerIndex: i }));
+      s.masterDuration = intent.masterDuration;
+      s.isMasterLocked = intent.isMasterLocked;
+      s.pendingLoop = null;
+      s.editingLoop = null;
+      s.phase = s.loops.length === 0 ? "idle" : intent.phase === "finalized" ? "playing" : intent.phase;
+      if (s.loops.length === 0 || !s.masterDuration) {
+        s.transport = "paused";
+        effects.push({ type: "STOP_CLOCK" });
+        effects.push({ type: "CLEAR_MASTER" });
+      } else {
+        s.transport = "running";
+        effects.push({ type: "SAVE_MASTER", duration: s.masterDuration });
+        effects.push({ type: "START_CLOCK", fromPositionMs: 0, keepRunningEpoch: clockRunning });
+      }
+      effects.push({ type: "SAVE_LOOPS", loops: s.loops });
       return { state: s, effects };
     }
 

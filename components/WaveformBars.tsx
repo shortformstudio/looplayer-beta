@@ -28,7 +28,7 @@ export default React.memo(function WaveformBars({
   activeColor,
   inactiveColor,
   beatMarkers,
-  markerColor = "rgba(245,240,232,0.22)",
+  markerColor = "rgba(111,180,206,0.22)",
 }: WaveformBarsProps) {
   const barCount = Math.max(1, data.length);
   const gap = 2;

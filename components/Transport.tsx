@@ -10,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { useColors } from "@/hooks/useColors";
+import { METAL } from "@/constants/colors";
 import { font } from "@/constants/typography";
 import ArmRing from "@/components/ArmRing";
 
@@ -220,8 +221,8 @@ export default function Transport({
               style={[
                 t.face,
                 {
-                  borderColor: colors.border,
-                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderColor: METAL.dialBorder,
+                  backgroundColor: METAL.metal1,
                   // @ts-ignore web backdrop-filter
                   backdropFilter: undefined,
                 },
@@ -321,9 +322,9 @@ const t = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
+    shadowColor: METAL.field,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.7,
     shadowRadius: 8,
     elevation: 4,
   },
@@ -343,7 +344,7 @@ const t = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 14,
     borderWidth: 1,
-    backgroundColor: "rgba(255,255,255,0.04)",
+    backgroundColor: "rgba(14,59,110,0.22)",
   },
   satLabel: {
     fontSize: 10,

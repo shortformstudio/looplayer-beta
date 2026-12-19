@@ -14,16 +14,38 @@ export async function clearLooplayerStorage(page: Page) {
 }
 
 export async function expectEntrance(page: Page) {
-  await expect(page.getByText("LOOPLAYER")).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText(/looplayer/i).first()).toBeVisible({ timeout: 8000 });
   await expect(page.getByText("new loop")).toBeVisible();
   await expect(page.getByLabel("Open saved sessions")).toBeVisible();
 }
 
-export async function goToCamera(page: Page) {
+export async function goToCamera(
+  page: Page,
+  options?: { videoEnabled?: boolean; monitorOn?: boolean; workflowMode?: "guided" | "freeplay" }
+) {
   await page.getByLabel("Create a new loop").click();
+  const startSetBtn = page.getByTestId("setup-start-btn");
+  if (await startSetBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+    if (options?.videoEnabled === true) {
+      await page.getByTestId("setup-video-yes").click();
+    } else if (options?.videoEnabled === false) {
+      await page.getByTestId("setup-video-no").click();
+    }
+    if (options?.monitorOn === true) {
+      await page.getByTestId("setup-monitor-on").click();
+    } else if (options?.monitorOn === false) {
+      await page.getByTestId("setup-monitor-off").click();
+    }
+    if (options?.workflowMode === "freeplay") {
+      await page.getByTestId("setup-flow-freeplay").click();
+    } else if (options?.workflowMode === "guided") {
+      await page.getByTestId("setup-flow-guided").click();
+    }
+    await startSetBtn.click();
+  }
   await expect(page).toHaveURL(/camera/, { timeout: 8000 });
-  // handle permission gate on web — fake device still shows Grant Access first paint
-  const grant = page.getByText("Grant Access");
+  // handle permission gate on web — fake device still shows Grant Access first paint when video is enabled
+  const grant = page.getByText(/grant access/i);
   if (await grant.isVisible().catch(() => false)) {
     await grant.click();
     await page.waitForTimeout(800);
@@ -41,7 +63,7 @@ export async function startRecording(page: Page) {
   await btn.click();
   // after click, either recording or armed; for first take it goes to recording — check hint not label (label duplicates with capture layer)
   await expect(page.getByText(/tap stop to drop the loop/)).toBeVisible({ timeout: 5000 }).catch(async () => {
-    await expect(page.getByText("ARMED · WAITING")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByText(/armed · waiting/i)).toBeVisible({ timeout: 3000 });
   });
 }
 
@@ -93,12 +115,12 @@ export async function stopRecording(page: Page) {
 
 export async function confirmTrim(page: Page) {
   // TrimEditor sheet
-  await expect(page.getByText("SET LOOP LENGTH")).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/set loop length/i)).toBeVisible({ timeout: 10000 });
   const confirm = page.getByTestId("trim-confirm");
   await expect(confirm).toBeVisible({ timeout: 5000 });
   // optionally could drag handles but just confirm default which is last 75% of take
   await confirm.click();
-  await expect(page.getByText("SET LOOP LENGTH")).toBeHidden({ timeout: 5000 });
+  await expect(page.getByText(/set loop length/i)).toBeHidden({ timeout: 5000 });
 }
 
 export async function confirmBracket(page: Page) {
@@ -112,7 +134,7 @@ export async function confirmBracket(page: Page) {
   const expand = page.getByLabel("Open full envelope editor");
   if (await expand.isVisible().catch(() => false)) {
     await expand.click();
-    await expect(page.getByText("CHOOSE YOUR SECTION")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/choose your section|trim & place layer/i)).toBeVisible({ timeout: 5000 });
     await page.getByTestId("browser-confirm").click();
   } else {
     // already in browser

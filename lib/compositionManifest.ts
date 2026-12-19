@@ -61,7 +61,7 @@ export function buildCompositionManifest(
     layers: ordered.map((l, i) => ({
       layerIndex: l.layerIndex,
       file: fileNameFor(l),
-      sourceUri: l.videoUri,
+      sourceUri: l.fullRecordingUri || l.videoUri,
       startTrimMs: l.startTrim,
       endTrimMs: l.endTrim,
       volume: Math.max(0, Math.min(1, l.muted ? 0 : l.volume ?? 1)),

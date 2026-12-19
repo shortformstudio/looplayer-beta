@@ -33,6 +33,101 @@ function monoNowMs(): number {
  * created object URL is tracked for revocation.
  */
 
+/**
+ * Warm microphone stream pool — pre-allocated when the transport enters `armed`
+ * so `MediaRecorder.start()` fires in < 3ms at the downbeat instead of stalling
+ * 80–350ms on cold `getUserMedia` IPC right across Beat 1.
+ */
+let warmMicStream: MediaStream | null = null;
+let warmMicPending: Promise<MediaStream | null> | null = null;
+
+function hasLiveAudioTrack(stream: MediaStream | null): stream is MediaStream {
+  if (!stream) return false;
+  const tracks = stream.getAudioTracks();
+  return tracks.length > 0 && tracks.every((t) => t.readyState === "live");
+}
+
+const BT_HFP_PATTERN = /airpods|bluetooth|hands-free|hfp|headset|buds|beats|bose|wh-1000|wf-1000/i;
+
+/**
+ * Prefer a wired / USB / built-in 48 kHz microphone over a Bluetooth HFP
+ * headset mic (which forces bidirectional 16 kHz mono SCO mode and adds ~180ms
+ * latency). Falls back smoothly to default device if enumeration is restricted.
+ */
+async function buildPreferredInputConstraints() {
+  const base = buildWebAudioConstraints();
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+    return base;
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const inputs = devices.filter((d) => d.kind === "audioinput" && d.deviceId);
+    if (inputs.length <= 1) return base;
+    const defaultInput = inputs.find((d) => d.deviceId === "default") ?? inputs[0];
+    if (defaultInput && BT_HFP_PATTERN.test(defaultInput.label || "")) {
+      const cleanMic = inputs.find(
+        (d) =>
+          d.deviceId !== "default" &&
+          d.deviceId !== "communications" &&
+          !BT_HFP_PATTERN.test(d.label || "")
+      );
+      if (cleanMic) {
+        return {
+          ...base,
+          audio: {
+            ...base.audio,
+            deviceId: { ideal: cleanMic.deviceId },
+          },
+        };
+      }
+    }
+  } catch {
+    /* ignore device enumeration failures */
+  }
+  return base;
+}
+
+export async function prewarmAudioInput(): Promise<MediaStream | null> {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    return null;
+  }
+  if (hasLiveAudioTrack(warmMicStream)) return warmMicStream;
+  if (warmMicPending) return warmMicPending;
+  warmMicPending = buildPreferredInputConstraints()
+    .then((constraints) => navigator.mediaDevices.getUserMedia(constraints))
+    .then((s) => {
+      warmMicStream = s;
+      warmMicPending = null;
+      return s;
+    })
+    .catch(() => {
+      warmMicPending = null;
+      return null;
+    });
+  return warmMicPending;
+}
+
+export async function acquireAudioInputClone(): Promise<MediaStream> {
+  const warm = hasLiveAudioTrack(warmMicStream) ? warmMicStream : await prewarmAudioInput();
+  if (warm && hasLiveAudioTrack(warm)) {
+    // Clone tracks so recorder.cleanup() stopping its tracks never kills the warm hardware feed
+    return new MediaStream(warm.getAudioTracks().map((t) => t.clone()));
+  }
+  return navigator.mediaDevices.getUserMedia(buildWebAudioConstraints());
+}
+
+export function releaseWarmAudioInput(): void {
+  if (warmMicStream) {
+    warmMicStream.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {}
+    });
+    warmMicStream = null;
+  }
+  warmMicPending = null;
+}
+
 export interface AudioRecordingResult {
   uri: string;
 }
@@ -155,9 +250,7 @@ export class AudioOnlyRecorder {
       (async () => {
         let audioStream: MediaStream | null = null;
         try {
-          audioStream = await navigator.mediaDevices.getUserMedia(
-            buildWebAudioConstraints()
-          );
+          audioStream = await acquireAudioInputClone();
         } catch {
           this.starting = false;
           reject(

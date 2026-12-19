@@ -27,8 +27,10 @@ export default function RootLayout() {
     if (Platform.OS !== "web") return;
     const style = document.createElement("style");
     style.textContent = `
-      *:focus-visible { outline: 2px solid #D4A84B; outline-offset: 2px; }
+      body { background-color: #07090d; color: #9ec3c7; }
+      *:focus-visible { outline: 1px solid #6fb4ce; outline-offset: 3px; }
       *:focus:not(:focus-visible) { outline: none; }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 0.01ms !important; } }
     `;
     document.head.appendChild(style);
     return () => { style.remove(); };

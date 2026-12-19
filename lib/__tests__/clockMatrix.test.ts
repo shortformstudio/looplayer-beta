@@ -22,6 +22,7 @@ import {
   msUntilNextBeat,
   msUntilNextBoundary,
   normalizePhase,
+  overdubWindowOffsetMs,
   phaseAt,
   phaseErrorMs,
   planVoiceStart,
@@ -267,5 +268,26 @@ describe("drift trim — bounded, convergent, inert inside the deadband", () => 
       err -= (rate - 1) * loopMs;
     }
     expect(Math.abs(err)).toBeLessThan(8);
+  });
+});
+
+describe("overdubWindowOffsetMs — round-trip output+input latency compensation", () => {
+  const clock = { epochMs: 10_000, masterDurationMs: MASTER_MS };
+
+  it("advances into the recorded file by msUntilNextBoundary + roundTripLatencyMs", () => {
+    const captureStartMs = 11_800; // 200ms before Beat 1 at 12_000
+    const roundTripMs = 86.5; // output buffer + speaker->mic air + ADC + Opus lookahead
+    // Performer hears Beat 1 at 12_000 + outLag and their note enters the recorded file at
+    // (12_000 - 11_800) + roundTripMs = 286.5ms into the captured buffer.
+    const offset = overdubWindowOffsetMs(clock, captureStartMs, roundTripMs);
+    expect(offset).toBeCloseTo(286.5, 6);
+
+    // Every beat k performed in sync with heard playback lands at file offset + k * BEAT_MS,
+    // which plays back at exact master phase k * BEAT_MS (0.000 ms phase error).
+    for (let k = 0; k < BEATS_PER_LOOP; k++) {
+      const fileSampleMs = 200 + roundTripMs + k * BEAT_MS;
+      const playedBackPhase = normalizePhase(fileSampleMs - offset, MASTER_MS);
+      expect(phaseErrorMs(playedBackPhase, k * BEAT_MS, MASTER_MS)).toBeCloseTo(0, 6);
+    }
   });
 });

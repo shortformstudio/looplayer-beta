@@ -1,3 +1,5 @@
+import { acquireAudioInputClone } from "@/utils/audio-recording";
+
 export function getSupportedMimeType(): string {
   const candidates = [
     "video/webm;codecs=vp9,opus",
@@ -194,7 +196,7 @@ export class WebRecorder {
       (async () => {
         let audioStream: MediaStream | null = null;
         try {
-          audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          audioStream = await acquireAudioInputClone();
         } catch {
           this.starting = false;
           reject(new Error("Microphone access is required to record audio. Please allow microphone access in your browser settings."));

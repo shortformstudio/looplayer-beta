@@ -44,16 +44,16 @@ const topS = StyleSheet.create({
   wrap: {
     alignItems: "center",
     gap: 2,
-    minWidth: 34,
+    minWidth: 28,
   },
   cap: {
     fontSize: 6.5,
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
   btn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -78,6 +78,11 @@ export function CameraTopBar({
   bpm,
   showSave,
   onSave,
+  canUndo = false,
+  undoLabel = null,
+  onUndo,
+  audioOnly = false,
+  workflowMode = "guided",
 }: {
   topPad: number;
   loopsLength: number;
@@ -96,6 +101,11 @@ export function CameraTopBar({
   bpm: number | null;
   showSave: boolean;
   onSave: () => void;
+  canUndo?: boolean;
+  undoLabel?: string | null;
+  onUndo?: () => void;
+  audioOnly?: boolean;
+  workflowMode?: "guided" | "freeplay";
 }) {
   const colors = useColors();
   const isRecording = phase === "recording";
@@ -136,14 +146,14 @@ export function CameraTopBar({
       <View style={styles.topSide}>
         <TopBtn
           name="chevron-back"
-          color="rgba(255,255,255,0.7)"
+          color={colors.foreground}
           label="Go back"
           caption="back"
           onPress={handleExit}
         />
         {loopsLength > 0 && (
           <View style={styles.savedRow}>
-            <Text style={[styles.layerCount, { fontFamily: font.thin, color: "rgba(255,255,255,0.65)" }]}>
+            <Text style={[styles.layerCount, { fontFamily: font.thin, color: colors.foreground }]}>
               {loopsLength}/{maxLoops}
             </Text>
             <View style={[styles.savedDot, { backgroundColor: colors.primary }]} />
@@ -153,13 +163,13 @@ export function CameraTopBar({
 
       <View style={styles.topCenter}>
         {!isRecording && !isArmed && loopsLength === 0 && (
-          <Text style={[styles.wordmark, { fontFamily: font.thin, color: "#fff" }]}>looplayer</Text>
+          <Text style={[styles.wordmark, { fontFamily: font.thin, color: colors.primary }]}>looplayer</Text>
         )}
         {isRecording && (
           <Text
             style={[
               styles.timer,
-              { fontFamily: font.thin, color: "rgba(255,255,255,0.55)" },
+              { fontFamily: font.thin, color: colors.foreground },
             ]}
           >
             {masterDuration
@@ -181,13 +191,13 @@ export function CameraTopBar({
             accessibilityLabel={`${bpm ?? "—"} bpm, ${beatsPerLoop} beats per loop — tap to change the beat grid`}
           >
             <Text style={[styles.bpmVal, { fontFamily: font.mono, color: colors.primary }]}>{bpm ?? "—"}</Text>
-            <Text style={[styles.bpmLabel, { fontFamily: font.thin, color: "rgba(255,255,255,0.6)" }]}>BPM</Text>
+            <Text style={[styles.bpmLabel, { fontFamily: font.thin, color: colors.mutedForeground }]}>BPM</Text>
           </TouchableOpacity>
         )}
         {showSave && (
           <TopBtn
             name="save-outline"
-            color="rgba(255,255,255,0.65)"
+            color={colors.foreground}
             label="Save project and go to menu"
             caption="save"
             onPress={onSave}
@@ -196,7 +206,7 @@ export function CameraTopBar({
         {loopsLength > 0 && (
           <TopBtn
             name="share-outline"
-            color="rgba(255,255,255,0.65)"
+            color={colors.foreground}
             label="Export project"
             caption="export"
             onPress={() => {
@@ -204,10 +214,30 @@ export function CameraTopBar({
             }}
           />
         )}
+        {!isRecording && !isArmed && canUndo && onUndo && (
+          <View style={topS.wrap}>
+            <TouchableOpacity
+              testID="undo-btn"
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                onUndo();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={undoLabel ?? "Undo last action"}
+              hitSlop={8}
+              style={[topS.btn, { borderColor: colors.primary }]}
+            >
+              <Ionicons name="arrow-undo-outline" size={16} color={colors.primary} />
+            </TouchableOpacity>
+            <Text style={[topS.cap, { fontFamily: font.thin, color: colors.primary }]}>
+              undo
+            </Text>
+          </View>
+        )}
         {!isRecording && !isArmed && (
           <TopBtn
             name="layers-outline"
-            color="rgba(255,255,255,0.65)"
+            color={colors.foreground}
             label="Song slots"
             caption="slots"
             onPress={() => {
@@ -218,16 +248,16 @@ export function CameraTopBar({
         {!isRecording && !isArmed && loopsLength > 0 && (
           <TopBtn
             name="trash-outline"
-            color={clearArmed ? colors.accent : "rgba(255,255,255,0.45)"}
+            color={clearArmed ? colors.recordRed : colors.mutedForeground}
             label={clearArmed ? "Tap again to clear the project" : "Clear project — tap twice"}
             caption={clearArmed ? "sure?" : "clear"}
             onPress={handleClearPress}
           />
         )}
-        {!isRecording && !isArmed && loopsLength === 0 && (
+        {!isRecording && !isArmed && loopsLength === 0 && !audioOnly && (
           <TopBtn
             name="camera-reverse-outline"
-            color="rgba(255,255,255,0.7)"
+            color={colors.foreground}
             label="Flip camera"
             caption="flip"
             onPress={() => {
@@ -260,9 +290,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 10,
   },
-  topSide: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  topCenter: { flex: 2, alignItems: "center" },
-  topRight: { flex: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8 },
+  topSide: { flexShrink: 0, flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  topCenter: { flex: 1, alignItems: "center", minWidth: 0 },
+  topRight: { flexShrink: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 5 },
   wordmark: { fontSize: 13, letterSpacing: 6 },
   timer: { fontSize: 13, letterSpacing: 2 },
   armedLabel: { fontSize: 11, letterSpacing: 3 },

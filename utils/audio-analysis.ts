@@ -20,9 +20,19 @@
  * The function never throws — any failure degrades to the synthetic fallback.
  */
 
+import { encodeAudioBufferWav } from "@/utils/wav";
+import { primeMixBuffer } from "@/utils/webMixEngine";
+import { detectFirstTransientOnsetMs } from "@/lib/transientSnap";
+
 export interface AudioAnalysis {
   /** 80 normalized amplitude points, 0..1 — real peak envelope on web */
   waveformData: number[];
+  /** Sample-accurate decoded PCM duration in ms (when Web Audio decode succeeds) */
+  decodedDurationMs?: number;
+  /** Decoded PCM buffer (web only) for 0ms mix priming & circular phase alignment */
+  audioBuffer?: AudioBuffer;
+  /** First musical transient onset in ms (zero-crossing aligned, 0..650ms) */
+  firstTransientMs?: number;
   /** Always null — detection removed (deliberation 10) */
   bpm: null;
   /** Always empty — detection removed (deliberation 10) */
@@ -69,9 +79,21 @@ export async function analyzeAudio(uri: string): Promise<AudioAnalysis> {
           (decoded as unknown as Promise<AudioBuffer>).then(resolve, reject);
         }
       });
-      const envelope = await computeEnvelope(audio);
+      const decodedDurationMs =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration * 1000
+          : undefined;
+      primeMixBuffer(uri, audio);
+      const { envelope, firstTransientMs } = await computeEnvelope(audio);
       const waveformData = downsample(envelope, WAVE_POINTS);
-      return { waveformData, bpm: null, beatTimesMs: [] };
+      return {
+        waveformData,
+        decodedDurationMs,
+        audioBuffer: audio,
+        firstTransientMs,
+        bpm: null,
+        beatTimesMs: [],
+      };
     } finally {
       ctx.close().catch(() => {});
     }
@@ -80,7 +102,9 @@ export async function analyzeAudio(uri: string): Promise<AudioAnalysis> {
   }
 }
 
-async function computeEnvelope(audio: AudioBuffer): Promise<Float64Array> {
+async function computeEnvelope(
+  audio: AudioBuffer
+): Promise<{ envelope: Float64Array; firstTransientMs: number }> {
   const sr = audio.sampleRate;
   const len = audio.length;
   const channels = audio.numberOfChannels;
@@ -94,6 +118,8 @@ async function computeEnvelope(audio: AudioBuffer): Promise<Float64Array> {
   if (channels > 1) {
     for (let i = 0; i < len; i++) mono[i] /= channels;
   }
+
+  const firstTransientMs = detectFirstTransientOnsetMs(mono, sr, 650);
 
   const env = new Float64Array(windows);
   for (let w = 0; w < windows; w++) {
@@ -116,7 +142,7 @@ async function computeEnvelope(audio: AudioBuffer): Promise<Float64Array> {
   for (let i = 0; i < windows; i++) if (env[i] > max) max = env[i];
   if (max > 0) for (let i = 0; i < windows; i++) env[i] /= max;
 
-  return env;
+  return { envelope: env, firstTransientMs };
 }
 
 function downsample(data: Float64Array, count: number): number[] {
@@ -132,4 +158,82 @@ function downsample(data: Float64Array, count: number): number[] {
     out.push(Math.max(0.05, Math.min(1, peak)));
   }
   return out;
+}
+
+/**
+ * Circular Phase-Locked Overdub Buffer Assembly.
+ *
+ * When a performer records an overdub whose raw duration `fullDur` is shorter
+ * than `overdubOffsetMs + masterDurationMs` (e.g., they tapped Stop slightly
+ * early after 1 bar, or encoder `onstart` fired just after Beat 1 so
+ * `overdubOffsetMs ≈ masterDurationMs - 20ms`), falling back to `[fullDur - D, fullDur]`
+ * would anchor the loop to the unquantized Stop-button tap and destroy groove sync.
+ *
+ * Instead, this function maps every captured sample `i` at media time `tMs`
+ * (skipping pre-punch-in frames when a full bar exists after offset, or wrapping
+ * the latest `<= D` captured frames onto their true master phase `(tMs - overdubOffsetMs) mod D`)
+ * with a 4ms raised-cosine micro-fade at seam edges, returning a sample-accurate
+ * `masterDurationMs` WAV URI + waveform whose phase-zero is locked at `0ms`!
+ */
+export async function alignOverdubBufferToMaster(
+  source: AudioBuffer,
+  masterDurationMs: number,
+  overdubOffsetMs: number
+): Promise<{ uri: string; durationMs: number; waveformData: number[] } | null> {
+  if (typeof window === "undefined" || !(masterDurationMs > 0)) return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+
+  const sr = source.sampleRate;
+  const numCh = Math.min(2, Math.max(1, source.numberOfChannels));
+  const outFrames = Math.max(1, Math.round((masterDurationMs / 1000) * sr));
+  const srcFrames = source.length;
+  if (srcFrames <= 0) return null;
+
+  const ctx = new Ctor({ sampleRate: sr });
+  let aligned: AudioBuffer;
+  try {
+    aligned = ctx.createBuffer(numCh, outFrames, sr);
+  } finally {
+    ctx.close().catch(() => {});
+  }
+
+  const offsetFrames = Math.round((overdubOffsetMs / 1000) * sr);
+  // Take at most 1 master-bar worth of the freshest captured performance frames
+  // so earlier pre-roll count-in noise never sums on top of the performed bar.
+  const takeLen = Math.min(srcFrames, outFrames);
+  const readStart = Math.max(0, srcFrames - takeLen);
+  const fadeFrames = Math.min(Math.round(0.004 * sr), Math.floor(takeLen / 8));
+
+  for (let c = 0; c < numCh; c++) {
+    const srcCh = source.getChannelData(c);
+    const dstCh = aligned.getChannelData(c);
+    for (let k = 0; k < takeLen; k++) {
+      const srcIdx = readStart + k;
+      let env = 1;
+      if (fadeFrames > 0) {
+        if (k < fadeFrames) {
+          env = 0.5 * (1 - Math.cos((Math.PI * k) / fadeFrames));
+        } else if (k >= takeLen - fadeFrames) {
+          const rem = takeLen - 1 - k;
+          env = 0.5 * (1 - Math.cos((Math.PI * rem) / fadeFrames));
+        }
+      }
+      const dstIdx = (((srcIdx - offsetFrames) % outFrames) + outFrames) % outFrames;
+      dstCh[dstIdx] += srcCh[srcIdx] * env;
+    }
+  }
+
+  const blob = encodeAudioBufferWav(aligned);
+  const uri = URL.createObjectURL(blob);
+  primeMixBuffer(uri, aligned);
+  const envRes = await computeEnvelope(aligned);
+  const waveformData = downsample(envRes.envelope, WAVE_POINTS);
+  return {
+    uri,
+    durationMs: (outFrames / sr) * 1000,
+    waveformData,
+  };
 }

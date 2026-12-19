@@ -1,64 +1,111 @@
 /**
- * Looplayer colour system — Valkyrie glassmorphic
+ * Looplayer colour system — Moonpond Blue-Glow Metallic Control Panel Directive
  *
- * Deep Pond Teal  #040a14   — background (pond deep space, was green-black)
- * Glass         rgba(255,255,255,0.035) — card surfaces
- * Glass Edge    rgba(255,255,255,0.06) — borders
- *
- * Violet        #a78bfa   — primary accent
- * Cyan          #22d3ee   — secondary accent
- * Rose          #fb7185   — tertiary / record
- *
- * Text Primary  rgba(255,255,255,0.92)
- * Text Secondary rgba(255,255,255,0.5)
+ * Canonical tokens from skills/moonpond-design-directive/SKILL.md:
+ *   Field           #07090d
+ *   Panel           #14171c
+ *   Metals          #3d4445 · #232b2e · #141a1d · #10141a
+ *   Border / Dial   #333842 · #46525a · #2c3436 · #0e1420
+ *   Screws / Bone   #f2efe9 · #7a7065 · #384344
+ *   Blue Family     #6fb4ce (blue) · #0e3b6e (blue-deep) · #9ec3c7 (ink) · #527d7e (slate) · #cfe6ee (on-text)
+ *   8-Chip Ring     #0c7c66 · #527d7e · #9ec3c7 · #c6ba38 · #7b6926 · #d1382c · #f2a488 · #7a7065
  */
+
+export const BLUE = "#6fb4ce" as const;
+export const BLUE_DEEP = "#0e3b6e" as const;
+export const INK = "#9ec3c7" as const;
+export const SLATE = "#527d7e" as const;
+export const ON_TEXT = "#cfe6ee" as const;
+
+/** Exact 8-chip deterministic rotation ring for non-master controls & layers. */
+export const ROT = [
+  "#0c7c66",
+  "#527d7e",
+  "#9ec3c7",
+  "#c6ba38",
+  "#7b6926",
+  "#d1382c",
+  "#f2a488",
+  "#7a7065",
+] as const;
+
+export const METAL = {
+  field: "#07090d",
+  panel: "#14171c",
+  metal0: "#3d4445",
+  metal1: "#232b2e",
+  metal2: "#141a1d",
+  metal3: "#10141a",
+  dialShadow: "#0e1420",
+  cap: "#2c3436",
+  border: "#333842",
+  screwShadow: "#384344",
+  dialBorder: "#46525a",
+  bone: "#f2efe9",
+  screwMid: "#7a7065",
+  line: "rgba(111,180,206,0.35)",
+  cobaltWashTop: "rgba(14,59,110,0.28)",
+  cobaltWashClear: "rgba(14,59,110,0)",
+  boneHighlight: "rgba(242,239,233,0.14)",
+  coreBg: "rgba(0,0,0,0.35)",
+  coreBorder: "rgba(255,255,255,0.08)",
+  capRim: "rgba(82,125,126,0.4)",
+} as const;
+
+/**
+ * Deterministic layer chip resolver:
+ * Master (layerIndex === 0) holds BLUE (#6fb4ce); non-masters rotate ROT in declaration order.
+ */
+export function layerChipColor(layerIndex: number): string {
+  if (layerIndex <= 0) return BLUE;
+  return ROT[(layerIndex - 1) % ROT.length];
+}
 
 const palette = {
   /* Surfaces */
-  background:       "#040a14",
-  card:             "rgba(255,255,255,0.035)",
-  cardAlt:          "rgba(255,255,255,0.025)",
-  muted:            "rgba(255,255,255,0.06)",
-  border:           "rgba(255,255,255,0.08)",
+  background:          METAL.field,
+  panel:               METAL.panel,
+  card:                METAL.coreBg,
+  cardAlt:             METAL.metal2,
+  muted:               "rgba(14,59,110,0.28)",
+  border:              METAL.border,
+  line:                METAL.line,
 
-  /* Text */
-  foreground:       "rgba(255,255,255,0.92)",
-  mutedForeground:  "rgba(255,255,255,0.5)",
-  onDark:           "rgba(255,255,255,0.92)",
+  /* Text — strictly blue-family (zero pure white, zero black text) */
+  foreground:          INK,
+  mutedForeground:     SLATE,
+  onDark:              ON_TEXT,
 
-  /* Accents */
-  primary:          "#a78bfa",
-  primaryForeground:"#060d06",
-  secondary:        "#22d3ee",
-  secondaryForeground: "#060d06",
-  accent:           "#fb7185",
-  accentForeground: "#060d06",
+  /* Accents — strictly from allowed blue-glow palette */
+  primary:             BLUE,
+  primaryForeground:   METAL.metal3,
+  secondary:           "#0c7c66",
+  secondaryForeground: ON_TEXT,
+  accent:              "#c6ba38",
+  accentForeground:    METAL.metal3,
 
-  /* Recording states */
-  armedYellow:      "#a78bfa",
-  triggeredGreen:   "#22d3ee",
-  recordRed:        "#fb7185",
+  /* Recording & Armed states (chips from ROT: #c6ba38 armed, #0c7c66 triggered, #d1382c record) */
+  armedYellow:         "#c6ba38",
+  triggeredGreen:      "#0c7c66",
+  recordRed:           "#d1382c",
 
   /* Waveform */
-  waveActive:       "rgba(255,255,255,0.92)",
-  waveInactive:     "rgba(255,255,255,0.08)",
+  waveActive:          INK,
+  waveInactive:        "rgba(82,125,126,0.24)",
 
   /* Overlays */
-  overlay:          "rgba(4,10,20,0.88)",
-  overlayLight:     "rgba(255,255,255,0.035)",
+  overlay:             "rgba(7,9,13,0.86)",
+  overlayLight:        "rgba(14,59,110,0.22)",
 };
 
 const darkPalette = {
   ...palette,
-  background: "#040a14", // same pond teal as light — app.json forces dark, single-theme intentional
-  card: "rgba(255,255,255,0.04)",
-  overlayLight: "rgba(255,255,255,0.04)",
 };
 
 const colors = {
   light: palette,
   dark: darkPalette,
-  radius: 20,
+  radius: 18,
 };
 
 export default colors;

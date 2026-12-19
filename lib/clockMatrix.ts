@@ -77,6 +77,30 @@ export function capturePhaseZeroOffsetMs(
 }
 
 /**
+ * Exact overdub phrase-window offset (ms into the recorded file) compensating
+ * full round-trip playback -> speaker/earbud -> performer -> mic -> encoder latency.
+ *
+ * Physics:
+ *   1. Recorder `onstart` fires at monotonic instant `captureStartMs`.
+ *   2. The master clock reaches Beat 1 (`phase = 0`) `u = msUntilNextBoundary(clock, captureStartMs)` ms later.
+ *   3. Output DAC/earbuds + input ADC/encoder delay the captured transient by `+roundTripLatencyMs`.
+ *   4. Therefore, the performed Beat 1 transient lands in the recorded media at:
+ *        offsetMs = u + roundTripLatencyMs
+ *      (wrapped by masterDurationMs only if u === 0 and roundTripLatencyMs === 0).
+ */
+export function overdubWindowOffsetMs(
+  clock: MasterClock,
+  captureStartMs: number,
+  roundTripLatencyMs = 0
+): number {
+  const span = clock.masterDurationMs;
+  if (!(span > 0) || !Number.isFinite(captureStartMs)) return 0;
+  const lag = Number.isFinite(roundTripLatencyMs) ? Math.max(0, roundTripLatencyMs) : 0;
+  const until = msUntilNextBoundary(clock, captureStartMs);
+  return until + lag;
+}
+
+/**
  * A scheduled audio-clock start, resolved into a buffer offset.
  *
  * `phaseMs` is the master phase sampled at the same instant the audio clock

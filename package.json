@@ -50,5 +50,46 @@
     "react-native-web": "^0.21.4",
     "ts-jest": "^29.4.12",
     "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "node-forge": "1.4.5",
+    "terser": "5.51.4",
+    "css-what": "8.1.0",
+    "zod": "4.6.7",
+    "minimatch": "11.0.18",
+    "glob": "14.0.9",
+    "ws": "8.23.4",
+    "metro": {
+      "ws": "7.5.16"
+    },
+    "react-native": {
+      "ws": "7.5.16"
+    },
+    "react-devtools-core": {
+      "ws": "7.5.16"
+    },
+    "@react-native/dev-middleware": {
+      "ws": "7.5.16"
+    },
+    "semver": "7.8.6",
+    "@babel/core": {
+      "semver": "6.3.2"
+    },
+    "@babel/helper-compilation-targets": {
+      "semver": "6.3.2"
+    },
+    "@babel/plugin-transform-runtime": {
+      "semver": "6.3.2"
+    },
+    "babel-plugin-polyfill-corejs2": {
+      "semver": "6.3.2"
+    },
+    "@babel/helper-create-class-features-plugin": {
+      "semver": "6.3.2"
+    },
+    "@babel/helper-create-regexp-features-plugin": {
+      "semver": "6.3.2"
+    }
   }
 }

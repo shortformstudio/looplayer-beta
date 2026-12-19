@@ -273,7 +273,9 @@ function VideoLayer({ loop, isPlaying, opacity, zIndex, volume, rate = 1, master
                 // → bend the layer faster; the root steers the clock back.
                 const err = phaseErrorMs(mediaPhase, masterPos, loopLen);
                 if (loop.layerIndex === 0) {
-                  clock.nudgePhase(err);
+                  if (!(engineAudio && Platform.OS === "web")) {
+                    clock.nudgePhase(err);
+                  }
                   effRateRef.current = 1;
                 } else if (!shouldBend(err)) {
                   effRateRef.current = 1;
@@ -291,8 +293,27 @@ function VideoLayer({ loop, isPlaying, opacity, zIndex, volume, rate = 1, master
             // the re-attack click (no-op when the graph isn't routing).
             // Skipped for engine-owned layers — buffer voices never seek,
             // so there is no click to mask and the dip would pulse the mix.
-            if (!(engineAudio && Platform.OS === "web")) dipLayer(loop.id);
-            p.currentTime = loop.startTrim / 1000;
+            if (!(engineAudio && Platform.OS === "web")) {
+              if (Platform.OS === "web") {
+                dipLayer(loop.id);
+                p.currentTime = loop.startTrim / 1000;
+              } else {
+                // Native iOS/Android seam micro-fade: briefly attenuate player volume
+                // across the AVPlayer/ExoPlayer seek to suppress hard-cut boundary clicks.
+                const targetVol = clampVolume(volume);
+                try {
+                  if (targetVol > 0.05) p.volume = targetVol * 0.25;
+                } catch {}
+                p.currentTime = loop.startTrim / 1000;
+                setTimeout(() => {
+                  try {
+                    if (activeRef.current) p.volume = clampVolume(volume);
+                  } catch {}
+                }, 14);
+              }
+            } else {
+              p.currentTime = loop.startTrim / 1000;
+            }
           } catch {
             seekingRef.current = false;
             scheduleNext(n + 1);
@@ -390,6 +411,8 @@ interface VideoStackProps {
   /** Take nonce — bumped every time a take lands so the whole stack
    *  re-kickoffs together from the restarted epoch. */
   syncKey?: number;
+  /** When true, no video layers are mounted on web — Web Audio drives all voices directly. */
+  audioOnly?: boolean;
 }
 
 export default function VideoStack({
@@ -403,6 +426,7 @@ export default function VideoStack({
   masterPositionMs = undefined,
   masterDuration = null,
   syncKey = 0,
+  audioOnly = false,
 }: VideoStackProps) {
   const clock = useLoopClock();
   const onWeb = Platform.OS === "web";
@@ -465,10 +489,11 @@ export default function VideoStack({
     : null;
 
   const showPending = pendingLoop && loops.length === 0;
+  const skipWebVideoDom = onWeb && audioOnly;
 
   return (
     <View style={StyleSheet.absoluteFill}>
-      {loops.map((loop, i) => {
+      {!skipWebVideoDom && loops.map((loop, i) => {
         const isSilenced =
           loop.muted || (soloedId !== null && soloedId !== loop.id);
         const effectiveVolume = isSilenced ? 0 : (loop.volume ?? 1) * globalVolume;

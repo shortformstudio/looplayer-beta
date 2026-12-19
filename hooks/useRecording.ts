@@ -2,12 +2,14 @@ import { useCallback, useRef } from "react";
 import { Alert, Platform } from "react-native";
 import type { CameraView } from "expo-camera";
 import type { MutableRefObject } from "react";
-import type { AudioMode } from "expo-audio";
+import { AudioModule, type AudioMode, type AudioRecorder } from "expo-audio";
 import { createVideoPlayer } from "expo-video";
 import { pollUntil } from "@/utils/poll";
 import { WebRecorder, measureMediaDuration } from "@/utils/web-recording";
 import { AudioOnlyRecorder } from "@/utils/audio-recording";
-import { analyzeAudio } from "@/utils/audio-analysis";
+import { buildNativeRecordingOptions } from "@/lib/captureProfile";
+import { nowMs } from "@/context/LoopClockProvider";
+import { alignOverdubBufferToMaster, analyzeAudio } from "@/utils/audio-analysis";
 
 /**
  * Probe a recorded file's true media duration via a throwaway player.
@@ -55,6 +57,9 @@ export function useRecording({
   queueAudioMode,
   monitorRoute,
   audioOnly = false,
+  masterDuration = null,
+  workflowMode = "guided",
+  getRecordingBoundaryOffset,
 }: {
   startRecording: () => void;
   /** Called from the recorder's real start event to anchor the take. */
@@ -66,7 +71,8 @@ export function useRecording({
     durationMs: number,
     rawUri: string,
     rawDuration: number,
-    analysis?: any
+    analysis?: any,
+    boundaryOffsetOverride?: number
   ) => void;
   disarmRecording: () => void;
   cameraRef: MutableRefObject<CameraView | null>;
@@ -78,11 +84,19 @@ export function useRecording({
    *  capture profile's high fidelity (48 kHz, speech DSP off). The take
    *  becomes a pure audio container — no video artifact to post-edit around. */
   audioOnly?: boolean;
+  masterDuration?: number | null;
+  workflowMode?: "guided" | "freeplay";
+  getRecordingBoundaryOffset?: () => number | null;
 }) {
   const recordingActive = useRef(false);
   const stopFlag = useRef(false);
   const webRecorderRef = useRef<WebRecorder | null>(null);
   const audioRecorderRef = useRef<AudioOnlyRecorder | null>(null);
+  const nativeAudioRecorderRef = useRef<{
+    recorder: AudioRecorder;
+    stopResolve: (() => void) | null;
+    maxTimer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
 
   const beginRecording = useCallback(async () => {
     if (recordingActive.current) return;
@@ -107,8 +121,44 @@ export function useRecording({
               analyzeAudio(result.uri).catch(() => undefined),
               measureMediaDuration(result.uri).catch(() => null),
             ]);
-            const rawDuration = measuredDur && measuredDur > 0 ? measuredDur : elapsed;
-            onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+            const rawDuration =
+              (analysis?.decodedDurationMs && analysis.decodedDurationMs > 0
+                ? analysis.decodedDurationMs
+                : null) ??
+              (measuredDur && measuredDur > 0 ? measuredDur : elapsed);
+            const offset = getRecordingBoundaryOffset?.() ?? null;
+            if (
+              workflowMode !== "freeplay" &&
+              masterDuration &&
+              masterDuration > 0 &&
+              offset !== null &&
+              analysis?.audioBuffer &&
+              rawDuration < offset + masterDuration
+            ) {
+              const aligned = await alignOverdubBufferToMaster(
+                analysis.audioBuffer,
+                masterDuration,
+                offset
+              );
+              if (aligned) {
+                onRecordingCompleteWithRaw(
+                  aligned.uri,
+                  elapsed,
+                  aligned.uri,
+                  aligned.durationMs,
+                  {
+                    ...analysis,
+                    waveformData: aligned.waveformData,
+                    decodedDurationMs: aligned.durationMs,
+                  },
+                  0
+                );
+              } else {
+                onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+              }
+            } else {
+              onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+            }
           } else {
             disarmRecording();
             Alert.alert("Recording Error", "The recording was too short to use.");
@@ -186,9 +236,47 @@ export function useRecording({
             analyzeAudio(result.uri).catch(() => undefined),
             measureMediaDuration(result.uri).catch(() => null),
           ]);
-          // Anchor strictly to measured media duration to eliminate stopwatch skew
-          const rawDuration = measuredDur && measuredDur > 0 ? measuredDur : elapsed;
-          onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+          // Anchor strictly to decoded PCM duration (or media probe) to eliminate WebM metadata & stopwatch skew
+          const rawDuration =
+            (analysis?.decodedDurationMs && analysis.decodedDurationMs > 0
+              ? analysis.decodedDurationMs
+              : null) ??
+            (measuredDur && measuredDur > 0 ? measuredDur : elapsed);
+          const offset = getRecordingBoundaryOffset?.() ?? null;
+          if (
+            workflowMode !== "freeplay" &&
+            masterDuration &&
+            masterDuration > 0 &&
+            offset !== null &&
+            analysis?.audioBuffer &&
+            rawDuration < offset + masterDuration
+          ) {
+            const aligned = await alignOverdubBufferToMaster(
+              analysis.audioBuffer,
+              masterDuration,
+              offset
+            );
+            if (aligned) {
+              // Keep videoUri = result.uri (so VideoStack plays the camera video) while
+              // fullRecordingUri = aligned.uri (so webMixEngine & WAV export play the phase-locked audio!)
+              onRecordingCompleteWithRaw(
+                result.uri,
+                elapsed,
+                aligned.uri,
+                aligned.durationMs,
+                {
+                  ...analysis,
+                  waveformData: aligned.waveformData,
+                  decodedDurationMs: aligned.durationMs,
+                },
+                0
+              );
+            } else {
+              onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+            }
+          } else {
+            onRecordingCompleteWithRaw(result.uri, elapsed, result.uri, rawDuration, analysis);
+          }
         } else {
           disarmRecording();
           Alert.alert("Recording Error", "The recording was too short to use.");
@@ -224,6 +312,43 @@ export function useRecording({
       }
       // Dispatch START_RECORDING only after the audio session is configured.
       startRecording();
+
+      if (audioOnly) {
+        const opts = buildNativeRecordingOptions();
+        const recorder = new AudioModule.AudioRecorder(opts as any);
+        await (recorder as any).prepareToRecordAsync(opts);
+        let stopResolve: (() => void) | null = null;
+        const waitForStop = new Promise<void>((res) => {
+          stopResolve = res;
+        });
+        const maxTimer = setTimeout(() => {
+          stopResolve?.();
+        }, 300_000);
+        nativeAudioRecorderRef.current = { recorder, stopResolve, maxTimer };
+        recorder.record();
+        stampCaptureStart(nowMs());
+        await waitForStop;
+        clearTimeout(maxTimer);
+        nativeAudioRecorderRef.current = null;
+        await recorder.stop();
+        const uri = recorder.uri;
+        const elapsed = stopAndMeasure();
+        recordingActive.current = false;
+        if (uri && elapsed > 0) {
+          const [analysis, measuredDur] = await Promise.all([
+            analyzeAudio(uri).catch(() => undefined),
+            probeNativeMediaDuration(uri).catch(() => null),
+          ]);
+          const rawDuration = measuredDur && measuredDur > 0 ? measuredDur : elapsed;
+          onRecordingCompleteWithRaw(uri, elapsed, uri, rawDuration, analysis);
+        } else {
+          disarmRecording();
+          Alert.alert("Recording Error", "The recording was too short to use.");
+        }
+        stopFlag.current = false;
+        return;
+      }
+
       const result = await cameraRef.current?.recordAsync({
         maxDuration: 300,
         codec: Platform.OS === "ios" ? "hvc1" : undefined,
@@ -244,6 +369,13 @@ export function useRecording({
         Alert.alert("Recording Error", "The recording was too short to use.");
       }
     } catch (e) {
+      if (nativeAudioRecorderRef.current) {
+        clearTimeout(nativeAudioRecorderRef.current.maxTimer ?? undefined);
+        try {
+          await nativeAudioRecorderRef.current.recorder.stop();
+        } catch {}
+        nativeAudioRecorderRef.current = null;
+      }
       abortRecording();
       recordingActive.current = false;
       if (!stopFlag.current) {
@@ -253,7 +385,7 @@ export function useRecording({
       }
       stopFlag.current = false;
     }
-  }, [startRecording, stampCaptureStart, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw, disarmRecording, queueAudioMode, monitorRoute, cameraRef, cameraReady, audioRecordMode, audioOnly]);
+  }, [startRecording, stampCaptureStart, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw, disarmRecording, queueAudioMode, monitorRoute, cameraRef, cameraReady, audioRecordMode, audioOnly, masterDuration, workflowMode, getRecordingBoundaryOffset]);
 
   const stopRecording = useCallback(() => {
     if (Platform.OS === "web") {
@@ -263,6 +395,13 @@ export function useRecording({
         audioRecorderRef.current?.stop();
       } else {
         webRecorderRef.current?.stop();
+      }
+    } else if (audioOnly) {
+      if (nativeAudioRecorderRef.current) {
+        if (nativeAudioRecorderRef.current.maxTimer) {
+          clearTimeout(nativeAudioRecorderRef.current.maxTimer);
+        }
+        nativeAudioRecorderRef.current.stopResolve?.();
       }
     } else {
       try {
@@ -278,6 +417,7 @@ export function useRecording({
     stopFlag,
     webRecorderRef,
     audioRecorderRef,
+    nativeAudioRecorderRef,
     beginRecording,
     stopRecording,
   };

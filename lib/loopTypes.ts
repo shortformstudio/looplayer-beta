@@ -70,6 +70,29 @@ export interface TrackPatch {
   fx?: LayerFx;
 }
 
+/** Whether layers capture video+audio or pure 48 kHz microphone audio. */
+export type CaptureMediaMode = "video" | "audio";
+
+/**
+ * Recording workflow mode chosen before starting a set:
+ * - "guided": instant playback on stop, seamless live groove, next layers
+ *   schedule at the next bar boundary with visual bar countdown while BPM never stops.
+ * - "freeplay": record each layer individually without waiting for bar count-in,
+ *   opening the modular clip trimmer with full play/pause control after each take.
+ */
+export type RecordingWorkflowMode = "guided" | "freeplay";
+
+export interface SetConfig {
+  videoEnabled: boolean;
+  workflowMode: RecordingWorkflowMode;
+  /** Optional pre-set BPM (60..200). When set, Layer 1 gets a 4-beat pre-roll
+   *  count-in and locks its exact bar length to `(beatsPerLoop * 60_000) / targetBpm`. */
+  targetBpm?: number | null;
+  /** When true (default in Guided mode), automatically trims leading finger-release
+   *  dead-air before the first transient onset on unquantized Layer 1 takes. */
+  snapFirstTransient?: boolean;
+}
+
 export interface SavedSession {
   id: string;
   savedAt: number;
@@ -79,4 +102,6 @@ export interface SavedSession {
   beatsPerLoop: number;
   /** User-given project name (save sheet); display falls back to layer count. */
   name?: string;
+  /** Remembered set configuration (video yes/no + guided vs freeplay). */
+  setConfig?: SetConfig;
 }

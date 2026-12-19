@@ -162,7 +162,10 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
     setWavError(null);
     setWav(null);
     try {
-      const result = await exportCompositionWavOnWeb(currentLoops, masterDuration);
+      const result =
+        Platform.OS === "web"
+          ? await exportCompositionWavOnWeb(currentLoops, masterDuration)
+          : await exportCompositeOnNative(currentLoops, masterDuration);
       setWav(result);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
@@ -339,7 +342,7 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
         <View
           style={[
             styles.sheet,
-            { backgroundColor: "rgba(4,10,20,0.96)", paddingBottom: insets.bottom + 16 },
+            { backgroundColor: "#141a1d", borderTopWidth: 1, borderTopColor: colors.line, paddingBottom: insets.bottom + 16 },
           ]}
         >
           {/* ── Grabber ── */}
@@ -637,7 +640,7 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" },
+  backdrop: { flex: 1, backgroundColor: "rgba(7,9,13,0.78)", justifyContent: "flex-end" },
   sheet: {
     position: "relative",
     zIndex: 1,
@@ -651,7 +654,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 3,
     borderRadius: 2,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    backgroundColor: "rgba(111,180,206,0.35)",
     alignSelf: "center",
     marginBottom: 8,
   },

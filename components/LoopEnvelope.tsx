@@ -3,6 +3,7 @@ import { PanResponder, StyleSheet, Text, TouchableOpacity, View } from "react-na
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { ROT } from "@/constants/colors";
 import { font, tracking } from "@/constants/typography";
 import { formatMs, formatTimecode } from "@/lib/loopModel";
 import type { Loop, LayerFx } from "@/lib/loopTypes";
@@ -36,6 +37,8 @@ interface LoopEnvelopeProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onDuplicate?: () => void;
+  /** Delete the currently focused layer (rendered at bottom-right of waveform). */
+  onDelete?: () => void;
 }
 
 function clamp(v: number, lo: number, hi: number) {
@@ -114,6 +117,7 @@ export default function LoopEnvelope({
   onMoveUp,
   onMoveDown,
   onDuplicate,
+  onDelete,
 }: LoopEnvelopeProps) {
   const colors = useColors();
   const [width, setWidth] = useState(1);
@@ -183,10 +187,10 @@ export default function LoopEnvelope({
 
   const dragState = useRef<DragState | null>(null);
 
-  // Responders are created once; grant-time values must be read live —
-  // a first-render closure would retime against a stale window.
-  const liveRef = useRef({ start, end });
-  liveRef.current = { start, end };
+  // Responders are created once; grant-time and move-time values must be read live —
+  // a first-render closure would retime against a stale window or stale duration.
+  const liveRef = useRef({ start, end, duration });
+  liveRef.current = { start, end, duration };
 
   const applyDrag = useCallback(
     (dxMs: number) => {
@@ -241,6 +245,11 @@ export default function LoopEnvelope({
     [duration, lockedLength, masterDuration, onBracketChange]
   );
 
+  const applyDragRef = useRef(applyDrag);
+  applyDragRef.current = applyDrag;
+  const applyPinchRef = useRef(applyPinch);
+  applyPinchRef.current = applyPinch;
+
   const makeResponder = (mode: "start" | "end" | "body") =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -282,11 +291,11 @@ export default function LoopEnvelope({
             };
           } else {
             const scale = currentDist / Math.max(10, dragState.current.pinchDist0 ?? 1);
-            applyPinch(scale);
+            applyPinchRef.current(scale);
           }
         } else if (dragState.current && dragState.current.mode !== "pinch") {
-          const dxMs = (gesture.dx / Math.max(1, widthRef.current)) * duration;
-          applyDrag(dxMs);
+          const dxMs = (gesture.dx / Math.max(1, widthRef.current)) * liveRef.current.duration;
+          applyDragRef.current(dxMs);
         }
       },
       onPanResponderRelease: () => {
@@ -427,7 +436,7 @@ export default function LoopEnvelope({
         <WaveformLayer
           bars={bars}
           innerW={Math.max(1, width - 2)}
-          dimColor="rgba(245,240,232,0.26)"
+          dimColor="rgba(82,125,126,0.32)"
           activeColor={colors.primary}
           clipLeft={startX}
           clipWidth={windowW}
@@ -463,25 +472,41 @@ export default function LoopEnvelope({
         <Animated.View style={[styles.head, { left: 0 }, headStyle]} pointerEvents="none" />
       </View>
 
-      {/* Lumina time cells — START / END / LOOP */}
       <View style={styles.timeRow}>
         <View style={styles.timeCell}>
-          <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>START</Text>
+          <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>start</Text>
           <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.foreground }]}>{formatTimecode(start)}</Text>
         </View>
         <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
         <View style={styles.timeCell}>
-          <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>END</Text>
+          <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>end</Text>
           <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.foreground }]}>{formatTimecode(end)}</Text>
         </View>
         <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
         <View style={styles.timeCell}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-            <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>LOOP</Text>
+            <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>loop</Text>
             {lockedLength && <Ionicons name="lock-closed" size={9} color={colors.primary} />}
           </View>
           <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.primary }]}>{formatMs(windowLen)}</Text>
         </View>
+        {onDelete && (
+          <>
+            <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
+            <TouchableOpacity
+              testID="envelope-delete-layer"
+              onPress={onDelete}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete layer ${loop.layerIndex + 1}`}
+              style={styles.trashCell}
+            >
+              <Ionicons name="trash-outline" size={15} color={ROT[5]} />
+              <Text style={[styles.timeCap, { fontFamily: font.thin, color: ROT[5], letterSpacing: tracking.wide }]}>
+                delete
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     </View>
   );
@@ -528,8 +553,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "rgba(245,240,232,0.10)",
-    backgroundColor: "rgba(6,13,6,0.5)",
+    borderColor: "rgba(111,180,206,0.25)",
+    backgroundColor: "rgba(7,9,13,0.68)",
     position: "relative",
   },
   barsRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 2, gap: 1.5, height: "100%" },
@@ -552,11 +577,11 @@ const styles = StyleSheet.create({
   beatLayer: { ...StyleSheet.absoluteFill as any },
   beatLine: {
     position: "absolute", top: 0, bottom: 0, width: 1,
-    backgroundColor: "rgba(245,240,232,0.14)",
+    backgroundColor: "rgba(111,180,206,0.22)",
   },
   head: {
     position: "absolute", top: -2, bottom: -2, width: 2,
-    backgroundColor: "rgba(255,255,255,0.85)",
+    backgroundColor: "#6fb4ce",
   },
   timeRow: {
     flexDirection: "row",
@@ -565,6 +590,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.03)",
   },
   timeCell: { flex: 1, paddingVertical: 8, alignItems: "center", gap: 3 },
+  trashCell: { paddingHorizontal: 14, paddingVertical: 8, alignItems: "center", justifyContent: "center", gap: 3 },
   timeCap: { fontSize: 8 },
   timeVal: { fontSize: 12 },
   timeDivider: { width: StyleSheet.hairlineWidth, marginVertical: 6 },

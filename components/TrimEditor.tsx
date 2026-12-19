@@ -37,6 +37,8 @@ interface TrimEditorProps {
   waveformData: number[];
   /** Tempo detected from the recording (web); null when unknown */
   detectedBpm?: number | null;
+  /** When true, renders a compact audio audition deck instead of a tall black video canvas. */
+  audioOnly?: boolean;
   onConfirm: (startTrim: number, endTrim: number, gridBeats: number | null) => void;
   onDiscard: () => void;
 }
@@ -56,12 +58,13 @@ export default function TrimEditor({
   duration,
   waveformData,
   detectedBpm,
+  audioOnly = false,
   onConfirm,
   onDiscard,
 }: TrimEditorProps) {
   const colors = useColors();
-  const { width: screenW } = useWindowDimensions();
-  const waveW = screenW - PAD * 2;
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const waveW = Math.max(80, screenW - PAD * 2);
   const playerRef = useRef<VideoPlayer | null>(null);
   // Auto-plays on mount — the take starts looping its frame the moment
   // recording stops; the trim handles reshape it live.
@@ -244,19 +247,30 @@ export default function TrimEditor({
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Video preview */}
-      <View style={[styles.video, { height: screenW * 0.52 }]}>
+      {/* Video / Audio audition preview */}
+      <View
+        style={[
+          styles.video,
+          {
+            height: audioOnly ? 96 : Math.min(screenW * 0.52, Math.max(120, screenH * 0.28)),
+            backgroundColor: audioOnly ? colors.cardAlt : "#07090d",
+            borderBottomWidth: audioOnly ? StyleSheet.hairlineWidth : 0,
+            borderBottomColor: colors.border,
+          },
+        ]}
+      >
         {isReady && playerRef.current ? (
           <VideoView
             player={playerRef.current}
-            style={StyleSheet.absoluteFill}
+            style={audioOnly ? { position: "absolute", width: 1, height: 1, opacity: 0 } : StyleSheet.absoluteFill}
             contentFit="cover"
             nativeControls={false}
           />
         ) : null}
         <TouchableOpacity
+          testID="trim-play-pause"
           onPress={togglePlay}
-          style={[styles.playBtn, { backgroundColor: colors.overlay }]}
+          style={[styles.playBtn, { backgroundColor: colors.overlay, borderWidth: 1, borderColor: colors.border }]}
           accessibilityRole="button"
           accessibilityLabel={isPlaying ? "Pause preview" : "Play preview"}
         >
@@ -264,7 +278,7 @@ export default function TrimEditor({
         </TouchableOpacity>
         <View style={[styles.badge, { backgroundColor: colors.overlay }]}>
           <Text style={[styles.badgeText, { fontFamily: font.thin, color: colors.primary }]}>
-            {formatTime(loopLen)}
+            {audioOnly ? `audio clip · ${formatTime(loopLen)}` : formatTime(loopLen)}
           </Text>
         </View>
       </View>
@@ -278,7 +292,7 @@ export default function TrimEditor({
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>
-              TRIM LOOP · DRAG HANDLES
+              trim loop · drag handles
             </Text>
             {/* Zoom controls */}
             <View style={styles.zoomRow}>
@@ -365,21 +379,21 @@ export default function TrimEditor({
           {/* Read-only tempo readout */}
           <View style={[styles.timeRow, { backgroundColor: colors.cardAlt }]}>
             <View style={styles.timeCell}>
-              <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>BPM</Text>
+              <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>bpm</Text>
               <Text style={[styles.timeVal, { fontFamily: font.mono, color: derivedBpm ? colors.primary : colors.mutedForeground }]}>
                 {derivedBpm ?? "—"}
               </Text>
             </View>
             <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
             <View style={styles.timeCell}>
-              <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>TIME</Text>
+              <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>time</Text>
               <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.foreground }]}>{formatTime(loopLen)}</Text>
             </View>
           </View>
         </View>
 
           <Text style={[styles.tip, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-            This length sets the master tempo for every layer
+            this length sets the master tempo for every layer
           </Text>
 
         {/* Actions — the sheet header ✕ discards; confirm sets the loop */}
@@ -403,7 +417,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 32 },
-  video: { width: "100%", backgroundColor: "#000", alignItems: "center", justifyContent: "center" },
+  video: { width: "100%", backgroundColor: "#07090d", alignItems: "center", justifyContent: "center" },
   playBtn: { width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute", bottom: 12, right: 12,
@@ -425,7 +439,7 @@ const styles = StyleSheet.create({
     left: 0,
     width: 2,
     borderRadius: 1,
-    backgroundColor: "#E2483D",
+    backgroundColor: "#6fb4ce",
     zIndex: 5,
   },
   zoomRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: PAD, paddingTop: 8 },

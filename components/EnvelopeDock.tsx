@@ -215,7 +215,7 @@ export default function EnvelopeDock({
           accessibilityLabel="Open full envelope editor"
         >
           <Text style={[styles.title, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
-            NEW LAYER · SECTION {sectionIndex} OF {maxSections}
+            new layer · section {sectionIndex} of {maxSections}
           </Text>
           <Ionicons name="expand-outline" size={15} color={colors.mutedForeground} />
         </TouchableOpacity>
@@ -321,9 +321,9 @@ export default function EnvelopeDock({
 const styles = StyleSheet.create({
   dock: {
     borderWidth: 1,
-    borderColor: "rgba(245,240,232,0.14)",
-    borderRadius: 20,
-    backgroundColor: "rgba(18,24,36,0.55)",
+    borderColor: "rgba(111,180,206,0.35)",
+    borderRadius: 16,
+    backgroundColor: "rgba(0,0,0,0.35)",
     padding: 12,
     gap: 10,
   },

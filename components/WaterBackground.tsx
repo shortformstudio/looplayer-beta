@@ -1,27 +1,20 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, StyleSheet, useWindowDimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { BLUE_DEEP, METAL } from "@/constants/colors";
 
-// Moss-water gradient families, keyed to the Valkyrie void (#060d06) —
-// the same painted-water-under-glass treatment from the Lumina directive,
-// re-homed onto looplayer's green-black stream bed.
+// Cobalt-metal gradient layers keyed strictly to the Moonpond Blue-Glow Metallic palette
 const GRADIENT_LAYERS: [string, string, ...string[]][] = [
-  ["#060D06", "#0A1A14", "#061212", "#0D1A1A"],
-  ["#0A1410", "#080E0C", "#0B1814", "#060D06"],
-  ["#061212", "#0D1A1A", "#0A1A14", "#080E0C"],
-  ["#0B1814", "#060D06", "#080E0C", "#0A1410"],
+  [METAL.field, METAL.metal3, METAL.metal2, BLUE_DEEP],
+  [METAL.metal3, METAL.field, BLUE_DEEP, METAL.panel],
+  [METAL.panel, METAL.metal2, METAL.field, METAL.metal1],
+  [METAL.field, BLUE_DEEP, METAL.metal3, METAL.field],
 ];
 
 interface WaterBackgroundProps {
   intensity?: number;
 }
 
-/**
- * "Painted Water Under Glass" — multiple gradient layers with slowly
- * oscillating opacity create a breathing, living water-bed effect without
- * shaders. Each layer cycles independently at a different period so the
- * eye never catches a static frame.
- */
 export default function WaterBackground({ intensity = 1 }: WaterBackgroundProps) {
   const { width: screenW, height: screenH } = useWindowDimensions();
   const anims = useRef(GRADIENT_LAYERS.map(() => new Animated.Value(0))).current;
@@ -47,19 +40,20 @@ export default function WaterBackground({ intensity = 1 }: WaterBackgroundProps)
 
     loops.forEach((l) => l.start());
     return () => loops.forEach((l) => l.stop());
-  }, []);
+  }, [anims]);
 
   return (
     <>
       {GRADIENT_LAYERS.map((gradientColors, i) => (
         <Animated.View
           key={i}
+          pointerEvents="none"
           style={[
             StyleSheet.absoluteFill,
             {
               opacity: anims[i].interpolate({
                 inputRange: [0, 0.5, 1],
-                outputRange: [0.08, 0.35 * intensity, 0.08],
+                outputRange: [0.06, 0.28 * intensity, 0.06],
               }),
               width: screenW,
               height: screenH,

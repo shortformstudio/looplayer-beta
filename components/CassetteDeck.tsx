@@ -74,7 +74,7 @@ export function DeckKey({
             borderLeftColor: "rgba(255,255,255,0.14)",
             borderBottomColor: "rgba(0,0,0,0.55)",
             borderRightColor: "rgba(0,0,0,0.4)",
-            shadowColor: lit ? symbolColor : "#000",
+            shadowColor: lit ? symbolColor : "#07090d",
           },
         ]}
       >
@@ -117,9 +117,9 @@ export function DeckPlate({ children }: { children: React.ReactNode }) {
 const KEY_W = 64;
 const KEY_H = 46;
 
-/** Ivory deck plastic — hardware, not theme. Symbols print dark on it. */
-export const DECK_IVORY = "#e8e2d4";
-export const DECK_INK = "#1a1c20";
+/** Machined metallic deck cap — aligned to Moonpond Blue-Glow tokens. */
+export const DECK_IVORY = "#232b2e";
+export const DECK_INK = "#9ec3c7";
 
 const styles = StyleSheet.create({
   key: {
@@ -170,14 +170,14 @@ const styles = StyleSheet.create({
   plate: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(18,20,24,0.85)",
+    backgroundColor: "#141a1d",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.09)",
+    borderColor: "#333842",
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 10,
-    shadowColor: "#000",
+    shadowColor: "#07090d",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.35,
     shadowRadius: 6,

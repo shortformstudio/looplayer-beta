@@ -47,11 +47,14 @@ export default function SaveSheet({
     if (visible) setName(initialName);
   }, [visible, initialName]);
 
-  const trimmed = name.trim();
+  const sanitized = name
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, 64);
 
   const press = (fn: (n: string) => void) => () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    fn(trimmed);
+    fn(sanitized);
   };
 
   return (
@@ -62,7 +65,7 @@ export default function SaveSheet({
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={[styles.card, { backgroundColor: colors.background, borderColor: colors.border }]}>
+        <View style={[styles.card, { backgroundColor: "#141a1d", borderColor: colors.line }]}>
           <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
             <View style={styles.body}>
               <Text
@@ -82,7 +85,8 @@ export default function SaveSheet({
               <TextInput
                 testID="save-name-input"
                 value={name}
-                onChangeText={setName}
+                onChangeText={(v) => setName(v.slice(0, 64))}
+                maxLength={64}
                 placeholder="untitled loop"
                 placeholderTextColor={colors.mutedForeground}
                 autoFocus={false}
@@ -93,8 +97,8 @@ export default function SaveSheet({
                   {
                     fontFamily: font.light,
                     color: colors.foreground,
-                    borderColor: colors.border,
-                    backgroundColor: "rgba(245,240,232,0.05)",
+                    borderColor: colors.line,
+                    backgroundColor: "rgba(0,0,0,0.35)",
                   },
                 ]}
                 accessibilityLabel="Project name"
@@ -164,7 +168,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(10,13,20,0.6)",
+    backgroundColor: "rgba(7,9,13,0.78)",
     padding: 32,
   },
   card: {

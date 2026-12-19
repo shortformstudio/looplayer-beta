@@ -21,11 +21,28 @@ import {
   type Transport,
   MAX_LOOPS,
 } from "@/lib/loopMachine";
-import type { Loop, Phase, PendingLoop, TrackPatch, SavedSession } from "@/lib/loopTypes";
+import type { Loop, Phase, PendingLoop, TrackPatch, SavedSession, SetConfig, RecordingWorkflowMode } from "@/lib/loopTypes";
 import { useLoopClock, nowMs } from "./LoopClockProvider";
-import { capturePhaseZeroOffsetMs } from "@/lib/clockMatrix";
+import { overdubWindowOffsetMs } from "@/lib/clockMatrix";
 import { useLoopPersistence } from "./LoopPersistenceProvider";
-import { deleteMedia, loadMedia } from "@/utils/webMediaStore";
+import { deleteMedia, loadMedia, saveMedia } from "@/utils/webMediaStore";
+import {
+  estimatePipelineLatencyMs,
+  runAcousticLatencyCheck,
+  type LatencyCheckResult,
+} from "@/utils/latencyCalibration";
+
+interface UndoSnapshot {
+  label: string;
+  loops: Loop[];
+  masterDuration: number | null;
+  isMasterLocked: boolean;
+  phase: Phase;
+  /** Any loop removed in the action we might undo (deferred OPFS/blob cleanup) */
+  deferredDeletedLoop?: Loop | null;
+  /** Any loop added in the action we might undo (so undoing a take cleans it up) */
+  addedLoopId?: string | null;
+}
 
 interface LoopStateContextType {
   loops: Loop[];
@@ -42,14 +59,25 @@ interface LoopStateContextType {
   setMonitorOn: (v: boolean) => void;
   metronomeOn: boolean;
   setMetronomeOn: (v: boolean) => void;
+  setConfig: SetConfig;
+  setSetConfig: (patch: Partial<SetConfig>) => void;
+  latencyOffsetMs: number;
+  setLatencyOffsetMs: (ms: number) => void;
+  lastLatencyCheck: LatencyCheckResult | null;
+  isCheckingLatency: boolean;
+  runLatencyCheck: () => Promise<LatencyCheckResult>;
+  getRecordingBoundaryOffset: () => number | null;
+  canUndo: boolean;
+  undoLabel: string | null;
+  undoLastAction: () => void;
   maxLoops: number;
   beatsPerLoop: number;
   lockBeatsPerLoop: (b: number) => void;
   setBeatsPerLoop: (b: number) => void;
-  armRecording: () => boolean;
+  armRecording: (seedMasterDurationMs?: number) => boolean;
   disarmRecording: () => void;
   extendDisarmTimer: () => void;
-  startRecording: () => void;
+  startRecording: (freeplay?: boolean) => void;
   stampCaptureStart: (atMs: number) => void;
   stopAndMeasure: () => number;
   abortRecording: () => void;
@@ -58,7 +86,9 @@ interface LoopStateContextType {
     durationMs: number,
     rawUri: string,
     rawDuration: number,
-    analysis?: Partial<AudioAnalysis>
+    analysis?: Partial<AudioAnalysis>,
+    boundaryOffsetOverride?: number,
+    storagePath?: string
   ) => void;
   confirmLoop: (startTrim: number, endTrim: number) => void;
   confirmBracket: (bracketStartMs?: number, volume?: number) => void;
@@ -203,6 +233,24 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
   const [soloedId, setSoloedId] = useState<string | null>(null);
   const [monitorOn, setMonitorOnState] = useState(false);
   const [metronomeOn, setMetronomeOnState] = useState(true);
+  const [setConfig, setSetConfigState] = useState<SetConfig>({
+    videoEnabled: false,
+    workflowMode: "guided",
+    targetBpm: null,
+    snapFirstTransient: true,
+  });
+  const setConfigRef = useRef<SetConfig>(setConfig);
+  setConfigRef.current = setConfig;
+  const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
+  const undoSnapshotRef = useRef<UndoSnapshot | null>(null);
+  undoSnapshotRef.current = undoSnapshot;
+  const [latencyOffsetMs, setLatencyOffsetMsState] = useState<number>(() =>
+    estimatePipelineLatencyMs()
+  );
+  const latencyOffsetMsRef = useRef<number>(latencyOffsetMs);
+  latencyOffsetMsRef.current = latencyOffsetMs;
+  const [lastLatencyCheck, setLastLatencyCheck] = useState<LatencyCheckResult | null>(null);
+  const [isCheckingLatency, setIsCheckingLatency] = useState(false);
   const [beatsPerLoop, setBeatsPerLoopState] = useState<number>(BEATS_DEFAULT);
   const [pendingBracketMs, setPendingBracketMs] = useState(0);
   const pendingBracketMsRef = useRef(pendingBracketMs);
@@ -242,9 +290,13 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     persist.saveBeats(b);
   }, [persist]);
 
-  const startPlayback = useCallback((fromPositionMs = 0) => {
+  const startPlayback = useCallback((fromPositionMs = 0, keepRunningEpoch = false) => {
     const md = masterDurationRef.current;
     if (!md || md <= 0) return;
+    if (keepRunningEpoch && clock.isClockRunning()) {
+      setIsGlobalPlaying(true);
+      return;
+    }
     clock.setEpoch(nowMs() - fromPositionMs);
     clock.setPausedOffset(0);
     clock.startClock();
@@ -282,6 +334,67 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     persist.saveMetronome(v);
   }, [persist]);
 
+  const releaseDeferredUndo = useCallback((snap: UndoSnapshot | null) => {
+    if (!snap?.deferredDeletedLoop) return;
+    const doomed = snap.deferredDeletedLoop;
+    revokeBlobURI(doomed.videoUri);
+    if (doomed.fullRecordingUri && doomed.fullRecordingUri !== doomed.videoUri) {
+      revokeBlobURI(doomed.fullRecordingUri);
+    }
+    deleteStoredTake(doomed);
+  }, []);
+
+  const pushUndoSnapshot = useCallback(
+    (next: UndoSnapshot | null) => {
+      if (undoSnapshotRef.current) {
+        releaseDeferredUndo(undoSnapshotRef.current);
+      }
+      undoSnapshotRef.current = next;
+      setUndoSnapshot(next);
+    },
+    [releaseDeferredUndo]
+  );
+
+  const setSetConfig = useCallback((patch: Partial<SetConfig>) => {
+    setSetConfigState((prev) => {
+      const next: SetConfig = {
+        videoEnabled: patch.videoEnabled ?? prev.videoEnabled,
+        workflowMode: patch.workflowMode ?? prev.workflowMode,
+        targetBpm: patch.targetBpm !== undefined ? patch.targetBpm : prev.targetBpm ?? null,
+        snapFirstTransient:
+          patch.snapFirstTransient !== undefined
+            ? patch.snapFirstTransient
+            : prev.snapFirstTransient ?? true,
+      };
+      setConfigRef.current = next;
+      persist.saveSetConfig(next);
+      return next;
+    });
+  }, [persist]);
+
+  const setLatencyOffsetMs = useCallback((ms: number) => {
+    const clamped = Math.max(0, Math.min(450, Math.round(ms * 10) / 10));
+    setLatencyOffsetMsState(clamped);
+    latencyOffsetMsRef.current = clamped;
+    persist.saveLatencyOffsetMs(clamped);
+  }, [persist]);
+
+  const runLatencyCheck = useCallback(async (): Promise<LatencyCheckResult> => {
+    setIsCheckingLatency(true);
+    try {
+      const result = await runAcousticLatencyCheck();
+      setLastLatencyCheck(result);
+      setLatencyOffsetMs(result.roundTripLatencyMs);
+      return result;
+    } finally {
+      setIsCheckingLatency(false);
+    }
+  }, [setLatencyOffsetMs]);
+
+  const getRecordingBoundaryOffset = useCallback((): number | null => {
+    return recordingBoundaryOffset.current;
+  }, []);
+
   /**
    * Mathematical re-windowing (deliberation 16, candidate 2): change the
    * beats-per-loop integer after the master is set. Audio and windows stay
@@ -301,7 +414,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     (effect: MachineEffect) => {
       switch (effect.type) {
         case "START_CLOCK":
-          startPlayback(effect.fromPositionMs);
+          startPlayback(effect.fromPositionMs, effect.keepRunningEpoch);
           break;
         case "STOP_CLOCK":
           stopPlayback();
@@ -409,7 +522,13 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       setRecordingDuration(result.state.recordingDuration);
       setIsGlobalPlaying(result.state.transport === "running");
 
-      result.effects.forEach(executeEffect);
+      result.effects.forEach((effect) => {
+        if (effect.type === "REVOKE_BLOB" && intent.type === "REMOVE_LOOP") {
+          // Defer blob revocation while the removed loop sits in the 1-step Undo buffer!
+          return;
+        }
+        executeEffect(effect);
+      });
       return true;
     },
     [buildMachineState, executeEffect, clock]
@@ -429,7 +548,38 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       }
     }
     persist.loadAll()
-      .then(async ({ rawLoops, rawMaster, rawMonitor, rawMetronome, rawBeats, rawSessions, rawSessionId, rawPending }) => {
+      .then(async ({ rawLoops, rawMaster, rawMonitor, rawMetronome, rawBeats, rawSessions, rawSessionId, rawPending, rawSetConfig, rawLatencyMs }) => {
+        if (rawLatencyMs) {
+          const parsedLat = parseFloat(rawLatencyMs);
+          if (Number.isFinite(parsedLat) && parsedLat >= 0 && parsedLat <= 450) {
+            const rounded = Math.round(parsedLat * 10) / 10;
+            setLatencyOffsetMsState(rounded);
+            latencyOffsetMsRef.current = rounded;
+          }
+        }
+        if (rawSetConfig) {
+          try {
+            const parsedCfg = JSON.parse(rawSetConfig) as Partial<SetConfig>;
+            const nextCfg: SetConfig = {
+              videoEnabled: typeof parsedCfg.videoEnabled === "boolean" ? parsedCfg.videoEnabled : false,
+              workflowMode: parsedCfg.workflowMode === "freeplay" ? "freeplay" : "guided",
+              targetBpm:
+                typeof parsedCfg.targetBpm === "number" &&
+                parsedCfg.targetBpm >= 40 &&
+                parsedCfg.targetBpm <= 240
+                  ? parsedCfg.targetBpm
+                  : null,
+              snapFirstTransient:
+                typeof parsedCfg.snapFirstTransient === "boolean"
+                  ? parsedCfg.snapFirstTransient
+                  : true,
+            };
+            setSetConfigState(nextCfg);
+            setConfigRef.current = nextCfg;
+          } catch {
+            /* ignore corrupt set config */
+          }
+        }
         let hydratedLoops = false;
         let droppedAllLoops = false;
         if (rawLoops) {
@@ -577,6 +727,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
         masterDuration: md,
         loops: cur,
         beatsPerLoop: beats,
+        setConfig: setConfigRef.current,
         ...(entryName ? { name: entryName } : {}),
       };
       const next = [entry, ...prev.filter((s) => s.id !== sessionId)].slice(0, 5);
@@ -628,6 +779,17 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
         ? session.beatsPerLoop
         : BEATS_DEFAULT;
       setBeatsPerLoopState(beats);
+      if (session.setConfig) {
+        const nextCfg: SetConfig = {
+          videoEnabled: !!session.setConfig.videoEnabled,
+          workflowMode: session.setConfig.workflowMode === "freeplay" ? "freeplay" : "guided",
+          targetBpm: session.setConfig.targetBpm ?? null,
+          snapFirstTransient: session.setConfig.snapFirstTransient ?? true,
+        };
+        setSetConfigState(nextCfg);
+        setConfigRef.current = nextCfg;
+        persist.saveSetConfig(nextCfg);
+      }
       setPendingLoop(null);
       setPendingBracketMs(0);
       setEditingLoop(null);
@@ -648,8 +810,8 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     [saveCurrentToSessions, persist, clock, startPlayback, stopPlayback]
   );
 
-  const armRecording = useCallback((): boolean => {
-    return dispatch({ type: "ARM" });
+  const armRecording = useCallback((seedMasterDurationMs?: number): boolean => {
+    return dispatch({ type: "ARM", seedMasterDurationMs });
   }, [dispatch]);
 
   const disarmRecording = useCallback(() => {
@@ -678,29 +840,31 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     const timeline = clock.getTimeline();
     if (!timeline || !(timeline.masterDurationMs > 0)) return null;
     return Math.round(
-      capturePhaseZeroOffsetMs(
+      overdubWindowOffsetMs(
         {
           epochMs: timeline.epochMs,
           masterDurationMs: timeline.masterDurationMs,
         },
-        atMs
+        atMs,
+        latencyOffsetMsRef.current
       )
     );
   }, [clock]);
 
-  const startRecording = useCallback(() => {
+  const startRecording = useCallback((freeplay?: boolean) => {
     if (recordingTimer.current) {
       clearInterval(recordingTimer.current);
       recordingTimer.current = null;
     }
-    const ok = dispatch({ type: "START_RECORDING" });
+    const isFreeplay = freeplay ?? (setConfigRef.current.workflowMode === "freeplay");
+    const ok = dispatch({ type: "START_RECORDING", freeplay: isFreeplay });
     if (!ok) return;
     const dispatchMs = nowMs();
     recordingStartTime.current = dispatchMs;
     captureStartTime.current = dispatchMs;
     // Provisional stamp at the dispatch tap — replaced by the authoritative
     // stamp when the encoder reports its real start (stampCaptureStart).
-    recordingBoundaryOffset.current = boundaryOffsetAt(dispatchMs);
+    recordingBoundaryOffset.current = isFreeplay ? null : boundaryOffsetAt(dispatchMs);
     recordingTimer.current = setInterval(() => {
       setRecordingDuration(nowMs() - recordingStartTime.current);
     }, 500);
@@ -722,7 +886,8 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     captureStartTime.current = atMs;
     // The stopwatch measures media, so it starts at the capture instant.
     recordingStartTime.current = atMs;
-    recordingBoundaryOffset.current = boundaryOffsetAt(atMs);
+    recordingBoundaryOffset.current =
+      setConfigRef.current.workflowMode === "freeplay" ? null : boundaryOffsetAt(atMs);
     if (__DEV__) {
       console.log("[record] capture anchored at", Math.round(atMs));
     }
@@ -758,11 +923,24 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       durationMs: number,
       rawUri: string,
       rawDuration: number,
-      analysis?: Partial<AudioAnalysis>
+      analysis?: Partial<AudioAnalysis>,
+      boundaryOffsetOverride?: number,
+      storagePath?: string
     ) => {
       const waveformData = analysis?.waveformData ?? syntheticWaveform(uri + durationMs);
-      const boundaryOffsetMs = recordingBoundaryOffset.current ?? undefined;
+      const boundaryOffsetMs =
+        boundaryOffsetOverride !== undefined
+          ? boundaryOffsetOverride
+          : recordingBoundaryOffset.current ?? undefined;
       recordingBoundaryOffset.current = null;
+      const prevLoopsSnap = [...loopsRef.current];
+      const prevMasterSnap =
+        prevLoopsSnap.length === 0 ? null : masterDurationRef.current;
+      const prevLockedSnap =
+        prevLoopsSnap.length === 0 ? false : isMasterLockedRef.current;
+      const prevPhaseSnap: Phase = prevLoopsSnap.length === 0 ? "idle" : "playing";
+      const snapEnabled = setConfigRef.current.snapFirstTransient !== false;
+
       if (__DEV__) {
         console.log(
           "[record] boundary offset:", boundaryOffsetMs,
@@ -770,7 +948,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
           "· media:", Math.round(rawDuration)
         );
       }
-      dispatch({
+      const committed = dispatch({
         type: "RECORDING_COMPLETE",
         uri,
         durationMs,
@@ -779,17 +957,81 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
         waveformData,
         detectedBpm: analysis?.bpm ?? null,
         boundaryOffsetMs,
+        workflowMode: setConfigRef.current.workflowMode,
+        firstTransientMs: snapEnabled ? analysis?.firstTransientMs : 0,
+        storagePath,
       });
-      setPendingBracketMs(defaultBracketMs(durationMs, masterDurationRef.current ?? 0));
+
+      if (committed && setConfigRef.current.workflowMode !== "freeplay") {
+        const added = loopsRef.current[loopsRef.current.length - 1];
+        if (added) {
+          pushUndoSnapshot({
+            label: `undo layer ${added.layerIndex + 1}`,
+            loops: prevLoopsSnap,
+            masterDuration: prevMasterSnap,
+            isMasterLocked: prevLockedSnap,
+            phase: prevPhaseSnap,
+            addedLoopId: added.id,
+          });
+          // Asynchronously persist Web blob into OPFS so sessions & reloads survive!
+          if (Platform.OS === "web" && !added.storagePath && uri.startsWith("blob:")) {
+            const ext = setConfigRef.current.videoEnabled ? "webm" : "wav";
+            const relPath = `takes/${added.id}.${ext}`;
+            fetch(uri)
+              .then((r) => r.blob())
+              .then((blob) => saveMedia(relPath, blob))
+              .then((ok) => {
+                if (!ok) return;
+                const next = loopsRef.current.map((l) =>
+                  l.id === added.id ? { ...l, storagePath: relPath } : l
+                );
+                loopsRef.current = next;
+                setLoops(next);
+                persist.saveLoops(next);
+              })
+              .catch(() => {});
+          }
+        }
+      }
+      const effectiveDur = rawDuration && rawDuration > 0 ? rawDuration : durationMs;
+      setPendingBracketMs(defaultBracketMs(effectiveDur, masterDurationRef.current ?? 0));
     },
-    [dispatch]
+    [dispatch, persist, pushUndoSnapshot]
   );
 
   const confirmLoop = useCallback(
     (startTrim: number, endTrim: number) => {
-      dispatch({ type: "CONFIRM_TRIM", startTrim, endTrim });
+      const prevLoopsSnap = [...loopsRef.current];
+      const ok = dispatch({ type: "CONFIRM_TRIM", startTrim, endTrim });
+      if (ok && loopsRef.current.length > 0) {
+        const added = loopsRef.current[loopsRef.current.length - 1];
+        pushUndoSnapshot({
+          label: `undo layer ${added.layerIndex + 1}`,
+          loops: prevLoopsSnap,
+          masterDuration: null,
+          isMasterLocked: false,
+          phase: "idle",
+          addedLoopId: added.id,
+        });
+        if (Platform.OS === "web" && !added.storagePath && added.videoUri.startsWith("blob:")) {
+          const relPath = `takes/${added.id}.webm`;
+          fetch(added.videoUri)
+            .then((r) => r.blob())
+            .then((blob) => saveMedia(relPath, blob))
+            .then((okSaved) => {
+              if (!okSaved) return;
+              const next = loopsRef.current.map((l) =>
+                l.id === added.id ? { ...l, storagePath: relPath } : l
+              );
+              loopsRef.current = next;
+              setLoops(next);
+              persist.saveLoops(next);
+            })
+            .catch(() => {});
+        }
+      }
     },
-    [dispatch]
+    [dispatch, persist, pushUndoSnapshot]
   );
 
   const lockMasterDuration = useCallback(() => {
@@ -798,10 +1040,40 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
 
   const confirmBracket = useCallback(
     (bracketStartMs?: number, layerVolume = 1) => {
+      const prevLoopsSnap = [...loopsRef.current];
+      const prevMasterSnap = masterDurationRef.current;
+      const prevLockedSnap = isMasterLockedRef.current;
       const pos = bracketStartMs ?? pendingBracketMsRef.current;
-      dispatch({ type: "CONFIRM_BRACKET", bracketStartMs: pos, volume: layerVolume });
+      const ok = dispatch({ type: "CONFIRM_BRACKET", bracketStartMs: pos, volume: layerVolume });
+      if (ok && loopsRef.current.length > prevLoopsSnap.length) {
+        const added = loopsRef.current[loopsRef.current.length - 1];
+        pushUndoSnapshot({
+          label: `undo layer ${added.layerIndex + 1}`,
+          loops: prevLoopsSnap,
+          masterDuration: prevMasterSnap,
+          isMasterLocked: prevLockedSnap,
+          phase: "playing",
+          addedLoopId: added.id,
+        });
+        if (Platform.OS === "web" && !added.storagePath && added.videoUri.startsWith("blob:")) {
+          const relPath = `takes/${added.id}.webm`;
+          fetch(added.videoUri)
+            .then((r) => r.blob())
+            .then((blob) => saveMedia(relPath, blob))
+            .then((okSaved) => {
+              if (!okSaved) return;
+              const next = loopsRef.current.map((l) =>
+                l.id === added.id ? { ...l, storagePath: relPath } : l
+              );
+              loopsRef.current = next;
+              setLoops(next);
+              persist.saveLoops(next);
+            })
+            .catch(() => {});
+        }
+      }
     },
-    [dispatch]
+    [dispatch, persist, pushUndoSnapshot]
   );
   confirmBracketRef.current = confirmBracket;
 
@@ -843,12 +1115,52 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
   const removeLoop = useCallback(
     (id: string) => {
       const doomed = loopsRef.current.find((l) => l.id === id);
-      if (doomed) deleteStoredTake(doomed);
-      dispatch({ type: "REMOVE_LOOP", id });
+      const prevLoopsSnap = [...loopsRef.current];
+      const prevMasterSnap = masterDurationRef.current;
+      const prevLockedSnap = isMasterLockedRef.current;
+      const prevPhaseSnap = phaseRef.current;
+      const ok = dispatch({ type: "REMOVE_LOOP", id });
+      if (ok && doomed) {
+        pushUndoSnapshot({
+          label: `restore layer ${doomed.layerIndex + 1}`,
+          loops: prevLoopsSnap,
+          masterDuration: prevMasterSnap,
+          isMasterLocked: prevLockedSnap,
+          phase: prevPhaseSnap,
+          deferredDeletedLoop: doomed,
+        });
+      }
       if (soloedId === id) setSoloedId(null);
     },
-    [dispatch, soloedId]
+    [dispatch, soloedId, pushUndoSnapshot]
   );
+
+  const undoLastAction = useCallback(() => {
+    const snap = undoSnapshotRef.current;
+    if (!snap) return;
+    const addedLoop = snap.addedLoopId
+      ? loopsRef.current.find((l) => l.id === snap.addedLoopId)
+      : null;
+    const ok = dispatch({
+      type: "RESTORE_SNAPSHOT",
+      loops: snap.loops,
+      masterDuration: snap.masterDuration,
+      isMasterLocked: snap.isMasterLocked,
+      phase: snap.phase,
+    });
+    if (!ok) return;
+    // If we just undid a newly recorded take, clean up its blob + OPFS file
+    if (addedLoop) {
+      revokeBlobURI(addedLoop.videoUri);
+      if (addedLoop.fullRecordingUri && addedLoop.fullRecordingUri !== addedLoop.videoUri) {
+        revokeBlobURI(addedLoop.fullRecordingUri);
+      }
+      deleteStoredTake(addedLoop);
+    }
+    undoSnapshotRef.current = null;
+    setUndoSnapshot(null);
+    setLastRejected(`${snap.label} applied`);
+  }, [dispatch]);
 
   const moveLoop = useCallback(
     (id: string, direction: -1 | 1) => {
@@ -872,6 +1184,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       const updated = loopsRef.current.map((l) =>
         l.id === id ? { ...l, ...patch } : l
       );
+      loopsRef.current = updated;
       setLoops(updated);
       persist.persistLoops(updated);
     },
@@ -917,6 +1230,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       clearInterval(recordingTimer.current);
       recordingTimer.current = null;
     }
+    pushUndoSnapshot(null);
     loopsRef.current.forEach(deleteStoredTake);
     dispatch({ type: "CLEAR_ALL" });
     sessionIdRef.current = null;
@@ -924,7 +1238,15 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     persist.savePendingLoop(null);
   }, [dispatch, persist]);
 
-  useEffect(() => () => { persist.flushPersist(); clock.stopClock(); }, [persist, clock]);
+  const unmountRefs = useRef({ flushPersist: persist.flushPersist, stopClock: clock.stopClock });
+  unmountRefs.current = { flushPersist: persist.flushPersist, stopClock: clock.stopClock };
+  useEffect(
+    () => () => {
+      unmountRefs.current.flushPersist();
+      unmountRefs.current.stopClock();
+    },
+    []
+  );
 
   // debug exposure for playwright observation schema — __looplayer on window
   useEffect(() => {
@@ -932,18 +1254,52 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       (window as any).__looplayer = {
         phase,
         loops: loops.length,
-        loopsDetail: loops.map((l) => ({ id: l.id, duration: l.duration, waveform: l.waveformData?.length ?? 0, volume: l.volume, startTrim: l.startTrim, endTrim: l.endTrim, uri: l.videoUri })),
+        loopsDetail: loops.map((l) => ({
+          id: l.id,
+          layerIndex: l.layerIndex,
+          duration: l.duration,
+          fullRecordingDuration: l.fullRecordingDuration,
+          waveform: l.waveformData?.length ?? 0,
+          volume: l.volume,
+          muted: l.muted,
+          fx: l.fx,
+          bracketStartMs: l.bracketStartMs,
+          startTrim: l.startTrim,
+          endTrim: l.endTrim,
+          uri: l.videoUri,
+        })),
         masterDuration,
+        isMasterLocked,
         beatsPerLoop,
+        monitorOn,
+        metronomeOn,
+        soloedId,
         transport: clock.isClockRunning() ? "running" : "paused",
         isGlobalPlaying,
         pendingLoop: !!pendingLoop,
+        pendingBracketMs,
         pendingDetail: pendingLoop ? { duration: pendingLoop.duration, waveform: pendingLoop.waveformData?.length ?? 0, uri: pendingLoop.uri } : null,
         editingLoop: !!editingLoop,
         lastRejected,
+        setConfig,
+        latencyOffsetMs,
+        lastLatencyCheck,
+        isCheckingLatency,
+        setLatencyOffsetMs,
+        runLatencyCheck,
+        canUndo: !!undoSnapshot,
+        undoLabel: undoSnapshot?.label ?? null,
+        undoLastAction,
+        savedSessionsCount: savedSessions.length,
+        getTimeline: () => clock.getTimeline(),
+        getPlaybackPosition: () => clock.getPlaybackPosition(),
+        setMasterWindowMs: (startMs: number, endMs: number) => {
+          const root = loops.find((l) => l.layerIndex === 0);
+          if (root) resizeBracket(root.id, startMs, endMs);
+        },
       };
     }
-  }, [phase, loops, masterDuration, beatsPerLoop, clock, isGlobalPlaying, pendingLoop, editingLoop, lastRejected]);
+  }, [phase, loops, masterDuration, isMasterLocked, beatsPerLoop, monitorOn, metronomeOn, soloedId, clock, isGlobalPlaying, pendingLoop, pendingBracketMs, editingLoop, lastRejected, setConfig, latencyOffsetMs, lastLatencyCheck, isCheckingLatency, setLatencyOffsetMs, runLatencyCheck, undoSnapshot, undoLastAction, savedSessions.length, resizeBracket]);
 
   const value = React.useMemo(
     () => ({
@@ -961,6 +1317,17 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       setMonitorOn,
       metronomeOn,
       setMetronomeOn,
+      setConfig,
+      setSetConfig,
+      latencyOffsetMs,
+      setLatencyOffsetMs,
+      lastLatencyCheck,
+      isCheckingLatency,
+      runLatencyCheck,
+      getRecordingBoundaryOffset,
+      canUndo: !!undoSnapshot,
+      undoLabel: undoSnapshot?.label ?? null,
+      undoLastAction,
       maxLoops: MAX_LOOPS,
       beatsPerLoop,
       lockBeatsPerLoop,
@@ -1018,6 +1385,16 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       setMonitorOn,
       metronomeOn,
       setMetronomeOn,
+      setConfig,
+      setSetConfig,
+      latencyOffsetMs,
+      setLatencyOffsetMs,
+      lastLatencyCheck,
+      isCheckingLatency,
+      runLatencyCheck,
+      getRecordingBoundaryOffset,
+      undoSnapshot,
+      undoLastAction,
       beatsPerLoop,
       lockBeatsPerLoop,
       setBeatsPerLoop,

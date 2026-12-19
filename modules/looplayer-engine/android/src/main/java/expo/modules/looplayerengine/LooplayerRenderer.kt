@@ -28,6 +28,14 @@ class LooplayerRenderer(private val context: Context) {
     val opacity: Float,
   )
 
+  private fun normalizePath(uriOrPath: String): String {
+    return if (uriOrPath.startsWith("file://")) {
+      java.net.URI(uriOrPath).path ?: uriOrPath.removePrefix("file://")
+    } else {
+      uriOrPath
+    }
+  }
+
   fun render(manifestJson: String): Map<String, Any> {
     val root = JSONObject(manifestJson)
     val masterMs = root.getDouble("masterDurationMs").toLong()
@@ -37,7 +45,7 @@ class LooplayerRenderer(private val context: Context) {
     val specs = (0 until rawLayers.length()).map { i ->
       val l = rawLayers.getJSONObject(i)
       LayerSpec(
-        sourceUri = l.getString("sourceUri"),
+        sourceUri = normalizePath(l.getString("sourceUri")),
         startMs = l.getLong("startTrimMs"),
         endMs = l.getLong("endTrimMs"),
         volume = l.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f),
@@ -53,13 +61,21 @@ class LooplayerRenderer(private val context: Context) {
       decodeAndMixAudio(spec, sampleRate, totalSamples, mix)
     }
 
-    val outFile = File(context.cacheDir, "looplayer-composition-${UUID.randomUUID()}.mp4")
+    // Soft-clipping limiter across summed 5-track float bus so hot multi-layer sums never wrap/crackle
+    for (i in mix.indices) {
+      val x = mix[i]
+      mix[i] = if (x > 1f) 1f else if (x < -1f) -1f else x
+    }
+
+    val hasRootVideo = hasVideoTrack(specs.first().sourceUri)
+    val ext = if (hasRootVideo) "mp4" else "m4a"
+    val outFile = File(context.cacheDir, "looplayer-composition-${UUID.randomUUID()}.$ext")
     if (outFile.exists()) outFile.delete()
 
     val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     try {
       val audioTrack = addAudioTrack(muxer, sampleRate)
-      val videoTrack = copyVideoTrack(muxer, specs.first())
+      val videoTrack = if (hasRootVideo) copyVideoTrack(muxer, specs.first()) else -1
       muxer.start()
       writePcmToTrack(muxer, audioTrack, mix, sampleRate)
       if (videoTrack >= 0) writeVideoSamples(muxer, videoTrack, specs.first())
@@ -68,7 +84,19 @@ class LooplayerRenderer(private val context: Context) {
       muxer.release()
     }
 
-    return mapOf("uri" to outFile.absolutePath, "durationMs" to masterMs)
+    return mapOf("uri" to "file://${outFile.absolutePath}", "durationMs" to masterMs)
+  }
+
+  private fun hasVideoTrack(path: String): Boolean {
+    val extractor = MediaExtractor()
+    return try {
+      extractor.setDataSource(path)
+      findTrack(extractor, "video/") >= 0
+    } catch (_: Throwable) {
+      false
+    } finally {
+      extractor.release()
+    }
   }
 
   /* ── audio mixdown ───────────────────────────────────────────────────── */
