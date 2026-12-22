@@ -36,68 +36,7 @@ import { font, tracking } from "@/constants/typography";
 
 type RatioKind = "1:1" | "4:5" | "9:16";
 
-const INTRO_STEPS = [
-  {
-    n: "01",
-    title: "record",
-    detail: "play till you find the loop",
-    chip: BLUE,
-  },
-  {
-    n: "02",
-    title: "layer",
-    detail: "select the next loop layer by recording over the composition",
-    chip: ROT[0],
-  },
-  {
-    n: "03",
-    title: "export",
-    detail: "up to 5 layers of video and sound compile and save on your camera roll",
-    chip: ROT[1],
-  },
-];
-
-function GlowOrb({
-  color,
-  size,
-  animatedStyle,
-}: {
-  color: string;
-  size: number;
-  animatedStyle?: any;
-}) {
-  const rings = [
-    { f: 1.0, o: 0.05 },
-    { f: 0.64, o: 0.09 },
-    { f: 0.36, o: 0.16 },
-  ];
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[{ width: size, height: size }, animatedStyle]}
-    >
-      {rings.map((ring, i) => {
-        const d = size * ring.f;
-        const inset = (size - d) / 2;
-        return (
-          <View
-            key={i}
-            style={{
-              position: "absolute",
-              top: inset,
-              left: inset,
-              width: d,
-              height: d,
-              borderRadius: d / 2,
-              backgroundColor: color,
-              opacity: ring.o,
-            }}
-          />
-        );
-      })}
-    </Animated.View>
-  );
-}
+// Clean entrance — no instructional step walls or circular background orbs.
 
 function formatClock(ms: number) {
   const s = Math.round(ms / 1000);
@@ -174,54 +113,28 @@ export default function EntranceScreen() {
   const leaving = useRef(false);
   const contentOpacity = useSharedValue(1);
   const wordmarkOpacity = useSharedValue(0);
-  const stepsOpacity = useSharedValue(0);
   const actionsOpacity = useSharedValue(0);
-  const stepsY = useSharedValue(14);
-  const actionsY = useSharedValue(16);
-  const orbGoldX = useSharedValue(0);
-  const orbGoldY = useSharedValue(0);
-  const orbIndigoX = useSharedValue(0);
-  const orbIndigoY = useSharedValue(0);
+  const actionsY = useSharedValue(12);
 
   useEffect(() => {
     if (reducedMotion) {
       wordmarkOpacity.value = 1;
-      stepsOpacity.value = 1;
       actionsOpacity.value = 1;
-      stepsY.value = 0;
       actionsY.value = 0;
       return;
     }
-    // The intro instructions fade in and stay — they leave only when the
-    // user picks an option and the screen fades to the next frame.
-    wordmarkOpacity.value = withTiming(1, { duration: 900 });
-    stepsOpacity.value = withDelay(450, withTiming(1, { duration: 900 }));
-    stepsY.value = withDelay(450, withTiming(0, { duration: 900 }));
-    actionsOpacity.value = withDelay(1100, withTiming(1, { duration: 800 }));
-    actionsY.value = withDelay(1100, withTiming(0, { duration: 800 }));
+    wordmarkOpacity.value = withTiming(1, { duration: 450 });
+    actionsOpacity.value = withDelay(180, withTiming(1, { duration: 450 }));
+    actionsY.value = withDelay(180, withTiming(0, { duration: 450 }));
   }, [
     reducedMotion,
     wordmarkOpacity,
-    stepsOpacity,
     actionsOpacity,
-    stepsY,
     actionsY,
   ]);
 
-  useEffect(() => {
-    if (reducedMotion) return;
-    orbGoldX.value = withRepeat(withTiming(1, { duration: 11000 }), -1, true);
-    orbGoldY.value = withRepeat(withTiming(1, { duration: 15000 }), -1, true);
-    orbIndigoX.value = withRepeat(withTiming(1, { duration: 16000 }), -1, true);
-    orbIndigoY.value = withRepeat(withTiming(1, { duration: 12000 }), -1, true);
-  }, [reducedMotion, orbGoldX, orbGoldY, orbIndigoX, orbIndigoY]);
-
   const wordmarkStyle = useAnimatedStyle(() => ({
     opacity: wordmarkOpacity.value,
-  }));
-  const stepsStyle = useAnimatedStyle(() => ({
-    opacity: stepsOpacity.value,
-    transform: [{ translateY: stepsY.value }],
   }));
   const actionsStyle = useAnimatedStyle(() => ({
     opacity: actionsOpacity.value,
@@ -229,18 +142,6 @@ export default function EntranceScreen() {
   }));
   const contentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
-  }));
-  const orbGoldStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orbGoldX.value * 46 - 23 },
-      { translateY: orbGoldY.value * 56 - 28 },
-    ],
-  }));
-  const orbIndigoStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orbIndigoX.value * 60 - 30 },
-      { translateY: orbIndigoY.value * 48 - 24 },
-    ],
   }));
 
   const topPad = Platform.OS === "web" ? 40 : insets.top;
@@ -309,7 +210,7 @@ export default function EntranceScreen() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" />
 
-      {/* Smooth metallic field base */}
+      {/* Clean metallic field base — no circular background pattern */}
       <LinearGradient
         colors={[METAL.field, METAL.metal2, METAL.metal3]}
         locations={[0, 0.52, 1]}
@@ -317,26 +218,12 @@ export default function EntranceScreen() {
         end={{ x: 0.85, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      {/* Top cobalt wash */}
       <LinearGradient
         colors={[METAL.cobaltWashTop, METAL.cobaltWashClear]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.45 }}
         style={StyleSheet.absoluteFill}
       />
-
-      {/* Drifting blue-glow ambient orbs */}
-      <GlowOrb
-        color={BLUE}
-        size={440}
-        animatedStyle={[styles.orbGold, orbGoldStyle]}
-      />
-      <GlowOrb
-        color={BLUE_DEEP}
-        size={540}
-        animatedStyle={[styles.orbIndigo, orbIndigoStyle]}
-      />
-      <GlowOrb color={ROT[0]} size={300} animatedStyle={styles.orbSienna} />
 
       {/* Settings cog — top right */}
       <TouchableOpacity
@@ -363,12 +250,11 @@ export default function EntranceScreen() {
             <Text
               style={[
                 styles.settingsTitle,
-                { fontFamily: font.thin, color: BLUE, letterSpacing: tracking.wide },
+                { fontFamily: font.medium, color: BLUE, letterSpacing: tracking.wide },
               ]}
             >
               settings
             </Text>
-            <MoonpondLockup centered />
             <View style={styles.settingsRow}>
               <Text
                 style={[
@@ -438,17 +324,11 @@ export default function EntranceScreen() {
             <Text
               style={[
                 styles.settingsTitle,
-                { fontFamily: font.thin, color: BLUE, letterSpacing: tracking.wide },
+                { fontFamily: font.medium, color: BLUE, letterSpacing: tracking.wide },
               ]}
             >
-              saved sessions
+              saved
             </Text>
-            <MoonpondLockup centered />
-            {Platform.OS === "web" && (
-              <Text style={[styles.sessionsEmpty, { fontFamily: font.light, color: colors.mutedForeground, marginTop: -4 }]}>
-                takes persist in local browser opfs storage — export wav or video for permanent archival
-              </Text>
-            )}
             {loops.length > 0 && (
               <TouchableOpacity
                 onPress={() => {
@@ -475,7 +355,7 @@ export default function EntranceScreen() {
             )}
             {savedSessions.length === 0 ? (
               <Text style={[styles.sessionsEmpty, { fontFamily: font.light, color: colors.mutedForeground }]}>
-                no saved sessions yet — start a new loop and it will be kept here automatically
+                no saved loops
               </Text>
             ) : (
               <ScrollView style={styles.sessionsListScroll} bounces={false}>
@@ -528,23 +408,20 @@ export default function EntranceScreen() {
           contentStyle,
         ]}
       >
-        {/* Wordmark — tracked uppercase header glow per blue-glow directive */}
+        {/* Wordmark */}
         <Animated.View style={[styles.wordmarkBlock, wordmarkStyle]}>
           <Text
             style={[
               styles.wordmark,
               {
-                fontFamily: font.thin,
+                fontFamily: font.medium,
                 color: BLUE,
-                letterSpacing: 7,
+                letterSpacing: 6,
               },
             ]}
           >
             LOOPLAYER
           </Text>
-          <View style={styles.tagPill}>
-            <Text style={styles.tagPillText}>BLUE GLOW · HEAVY METALLIC · LOOP CONSOLE</Text>
-          </View>
           <LinearGradient
             colors={[
               "rgba(111,180,206,0)",
@@ -555,72 +432,6 @@ export default function EntranceScreen() {
             end={{ x: 1, y: 0 }}
             style={styles.wordmarkRule}
           />
-        </Animated.View>
-
-        <View style={styles.spacer} />
-
-        {/* Machined faceplate + recessed core plate */}
-        <Animated.View
-          pointerEvents="none"
-          style={[{ width: "100%" }, stepsStyle]}
-        >
-          <FaceplateShell style={styles.glassCard}>
-            <MoonpondCorePlate
-              nickname="build the groove"
-              technicalTitle="GETTING STARTED — record, layer, export"
-            >
-              <Text
-                style={[
-                  styles.eyebrow,
-                  { color: colors.mutedForeground, fontFamily: font.light },
-                ]}
-              >
-                getting started
-              </Text>
-              <View style={styles.stepsColumn}>
-                {INTRO_STEPS.map((step, i) => (
-                  <View key={step.n}>
-                    {i > 0 && <View style={styles.stepDivider} />}
-                    <View style={styles.stepRow}>
-                      <Text
-                        style={[
-                          styles.stepNum,
-                          { color: step.chip, fontFamily: font.mono },
-                        ]}
-                      >
-                        {step.n}
-                      </Text>
-                      <View style={styles.stepBody}>
-                        <Text
-                          style={[
-                            styles.stepTitle,
-                            {
-                              color: colors.foreground,
-                              fontFamily: font.light,
-                              letterSpacing: tracking.wide,
-                            },
-                          ]}
-                        >
-                          {step.title}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.stepDetail,
-                            {
-                              color: colors.mutedForeground,
-                              fontFamily: font.light,
-                            },
-                          ]}
-                        >
-                          {step.detail}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            </MoonpondCorePlate>
-          </FaceplateShell>
         </Animated.View>
 
         <View style={styles.spacer} />
@@ -850,110 +661,34 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   wordmark: {
-    fontSize: 20,
-    fontWeight: "100",
-    letterSpacing: 7,
+    fontSize: 28,
+    fontWeight: "500",
+    letterSpacing: 6,
     textShadowColor: "rgba(111,180,206,0.7)",
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 18,
   },
-  tagPill: {
-    borderWidth: 1,
-    borderColor: METAL.line,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    backgroundColor: "rgba(14,59,110,0.22)",
-  },
-  tagPillText: {
-    fontFamily: font.thin,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    color: BLUE,
-  },
   wordmarkRule: {
-    width: 92,
+    width: 112,
     height: 1.5,
     borderRadius: 1,
-    marginTop: 4,
+    marginTop: 6,
   },
 
   spacer: {
     flex: 1,
   },
 
-  glassCard: {
-    width: "100%",
-    padding: 20,
-  },
-  eyebrow: {
-    fontSize: 10,
-    letterSpacing: 2.6,
-    textTransform: "lowercase",
-    marginBottom: 8,
-  },
-  stepsColumn: {
-    gap: 0,
-  },
-  stepRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 16,
-    paddingVertical: 12,
-  },
-  stepNum: {
-    fontSize: 13,
-    letterSpacing: 2,
-    width: 30,
-    paddingTop: 3,
-    opacity: 0.9,
-  },
-  stepBody: {
-    flex: 1,
-  },
-  stepTitle: {
-    fontSize: 15,
-    letterSpacing: 2.5,
-    textTransform: "lowercase",
-    marginBottom: 4,
-  },
-  stepDetail: {
-    fontSize: 12,
-    lineHeight: 17,
-    letterSpacing: 0.3,
-  },
-  stepDivider: {
-    height: 1,
-    backgroundColor: METAL.coreBorder,
-    marginLeft: 46,
-  },
-
-  orbGold: {
-    position: "absolute",
-    top: -140,
-    right: -120,
-  },
-  orbIndigo: {
-    position: "absolute",
-    bottom: -190,
-    left: -170,
-  },
-  orbSienna: {
-    position: "absolute",
-    top: "36%",
-    left: -110,
-  },
-
   buttonColumn: {
     width: "100%",
-    gap: 12,
+    gap: 14,
   },
   mainBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
-    paddingVertical: 17,
+    paddingVertical: 18,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: BLUE,
@@ -964,8 +699,8 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
   },
   mainBtnText: {
-    fontSize: 16,
-    letterSpacing: 3,
+    fontSize: 18,
+    letterSpacing: 2,
     textTransform: "lowercase",
   },
   secBtn: {
@@ -973,7 +708,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 15,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: METAL.line,
@@ -981,17 +716,17 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   secBtnText: {
-    fontSize: 14,
-    letterSpacing: 2,
+    fontSize: 16,
+    letterSpacing: 1.5,
   },
   recentBlock: {
     width: "100%",
-    marginTop: 18,
-    gap: 8,
+    marginTop: 20,
+    gap: 10,
   },
   recentTitle: {
-    fontSize: 10,
-    letterSpacing: 3,
+    fontSize: 13,
+    letterSpacing: 1.5,
     textAlign: "center",
   },
   recentListScroll: {

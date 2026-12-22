@@ -10,7 +10,8 @@
  *   • web     — OfflineAudioContext sample-accurate composite (existing)
  */
 
-import type { Loop } from "@/lib/loopTypes";
+import type { LayerFx, Loop } from "@/lib/loopTypes";
+import { sanitizeLoopRepeat, type ExportLoopRepeat } from "@/utils/spaceImpulse";
 
 export interface CompositionLayerSpec {
   layerIndex: number;
@@ -25,6 +26,8 @@ export interface CompositionLayerSpec {
   volume: number;
   /** Layer opacity 0..1 for video compositing. */
   opacity: number;
+  /** Optional per-layer FX chain metadata (Deliberation 19 parity contract). */
+  fx?: LayerFx;
 }
 
 export interface CompositionManifest {
@@ -33,6 +36,10 @@ export interface CompositionManifest {
   version: 2;
   exportedAt: string;
   masterDurationMs: number;
+  /** Number of seamless loop repetitions rendered into the output (1, 4, or 8; defaults to 1). */
+  loopRepeat?: ExportLoopRepeat;
+  /** Total output duration in ms (`masterDurationMs * loopRepeat`). */
+  totalDurationMs?: number;
   layers: CompositionLayerSpec[];
 }
 
@@ -49,15 +56,19 @@ export function defaultLayerOpacity(layerIndex: number, count: number): number {
 export function buildCompositionManifest(
   loops: Loop[],
   masterDuration: number,
-  fileNameFor: (loop: Loop) => string = (l) => `Layer ${l.layerIndex + 1}`
+  fileNameFor: (loop: Loop) => string = (l) => `Layer ${l.layerIndex + 1}`,
+  loopRepeat: ExportLoopRepeat = 1
 ): CompositionManifest {
   const ordered = [...loops].sort((a, b) => a.layerIndex - b.layerIndex);
+  const repeat = sanitizeLoopRepeat(loopRepeat);
   return {
     app: "Looplayer",
     kind: "composition",
     version: COMPOSITION_VERSION,
     exportedAt: new Date().toISOString(),
     masterDurationMs: masterDuration,
+    loopRepeat: repeat,
+    totalDurationMs: masterDuration * repeat,
     layers: ordered.map((l, i) => ({
       layerIndex: l.layerIndex,
       file: fileNameFor(l),
@@ -66,6 +77,7 @@ export function buildCompositionManifest(
       endTrimMs: l.endTrim,
       volume: Math.max(0, Math.min(1, l.muted ? 0 : l.volume ?? 1)),
       opacity: Math.max(0, Math.min(1, l.videoOpacity ?? defaultLayerOpacity(i, ordered.length))),
+      ...(l.fx && l.fx.preset !== "dry" ? { fx: l.fx } : {}),
     })),
   };
 }
@@ -80,6 +92,14 @@ export function validateCompositionManifest(value: unknown): value is Compositio
   if (m.app !== "Looplayer" || m.kind !== "composition") return false;
   if (m.version !== COMPOSITION_VERSION) return false;
   if (!isFiniteNumber(m.masterDurationMs) || m.masterDurationMs <= 0) return false;
+  if (
+    m.loopRepeat !== undefined &&
+    m.loopRepeat !== 1 &&
+    m.loopRepeat !== 4 &&
+    m.loopRepeat !== 8
+  ) {
+    return false;
+  }
   if (!Array.isArray(m.layers) || m.layers.length === 0 || m.layers.length > 5) return false;
   return m.layers.every((raw) => {
     if (typeof raw !== "object" || raw === null) return false;

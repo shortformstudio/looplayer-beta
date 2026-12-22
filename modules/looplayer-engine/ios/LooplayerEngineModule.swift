@@ -196,6 +196,11 @@ private final class CompositeRenderer {
           let rawLayers = root["layers"] as? [[String: Any]] else {
       throw RenderError.invalidManifest("malformed composition manifest")
     }
+    let rawRepeat = (root["loopRepeat"] as? Int) ?? Int((root["loopRepeat"] as? Double) ?? 1.0)
+    let loopRepeat = (rawRepeat == 4 || rawRepeat == 8) ? rawRepeat : 1
+    let totalDurationMs = masterDurationMs * Double(loopRepeat)
+    let masterCM = CMTime(seconds: masterDurationMs / 1000.0, preferredTimescale: 600)
+    let totalCM = CMTime(seconds: totalDurationMs / 1000.0, preferredTimescale: 600)
 
     var specs: [LayerSpec] = []
     for raw in rawLayers {
@@ -240,11 +245,14 @@ private final class CompositeRenderer {
           preferredTrackID: kCMPersistentTrackID_Invalid
         )
         if let compVideo {
-          try compVideo.insertTimeRange(
-            CMTimeRange(start: start, duration: duration),
-            of: videoTrack,
-            at: .zero
-          )
+          for rep in 0..<loopRepeat {
+            let insertAt = CMTimeMultiply(masterCM, multiplier: Int32(rep))
+            try compVideo.insertTimeRange(
+              CMTimeRange(start: start, duration: duration),
+              of: videoTrack,
+              at: insertAt
+            )
+          }
           let natural = try await videoTrack.load(.naturalSize)
           if i == 0, natural.width > 0, natural.height > 0 {
             renderWidth = natural.width
@@ -267,11 +275,14 @@ private final class CompositeRenderer {
           preferredTrackID: kCMPersistentTrackID_Invalid
         )
         if let compAudio {
-          try compAudio.insertTimeRange(
-            CMTimeRange(start: start, duration: duration),
-            of: audioTrack,
-            at: .zero
-          )
+          for rep in 0..<loopRepeat {
+            let insertAt = CMTimeMultiply(masterCM, multiplier: Int32(rep))
+            try compAudio.insertTimeRange(
+              CMTimeRange(start: start, duration: duration),
+              of: audioTrack,
+              at: insertAt
+            )
+          }
           let params = AVMutableAudioMixInputParameters(track: compAudio)
           params.setVolume(spec.volume, at: .zero)
           audioMixParams.append(params)
@@ -302,7 +313,7 @@ private final class CompositeRenderer {
       audioExporter.audioMix = audioMix
       audioExporter.timeRange = CMTimeRange(
         start: .zero,
-        duration: CMTime(seconds: masterDurationMs / 1000.0, preferredTimescale: 600)
+        duration: totalCM
       )
       return try await withCheckedThrowingContinuation { continuation in
         audioExporter.exportAsynchronously {
@@ -310,7 +321,7 @@ private final class CompositeRenderer {
           case .completed:
             continuation.resume(returning: [
               "uri": audioOutURL.absoluteString,
-              "durationMs": masterDurationMs,
+              "durationMs": totalDurationMs,
             ] as [String: Any])
           case .failed, .cancelled:
             continuation.resume(throwing: RenderError.exportFailed(
@@ -326,7 +337,7 @@ private final class CompositeRenderer {
     let instruction = AVMutableVideoCompositionInstruction()
     instruction.timeRange = CMTimeRange(
       start: .zero,
-      duration: CMTime(seconds: masterDurationMs / 1000.0, preferredTimescale: 600)
+      duration: totalCM
     )
     instruction.layerInstructions = videoInstructions
     videoComposition.instructions = [instruction]
@@ -355,7 +366,7 @@ private final class CompositeRenderer {
         case .completed:
           continuation.resume(returning: [
             "uri": outputURL.absoluteString,
-            "durationMs": masterDurationMs,
+            "durationMs": totalDurationMs,
           ] as [String: Any])
         case .failed, .cancelled:
           continuation.resume(throwing: RenderError.exportFailed(

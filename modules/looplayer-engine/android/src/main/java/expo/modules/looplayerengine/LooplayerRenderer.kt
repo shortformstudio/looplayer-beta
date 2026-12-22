@@ -39,6 +39,9 @@ class LooplayerRenderer(private val context: Context) {
   fun render(manifestJson: String): Map<String, Any> {
     val root = JSONObject(manifestJson)
     val masterMs = root.getDouble("masterDurationMs").toLong()
+    val rawRepeat = root.optInt("loopRepeat", 1)
+    val loopRepeat = if (rawRepeat == 4 || rawRepeat == 8) rawRepeat else 1
+    val totalDurationMs = masterMs * loopRepeat
     val rawLayers = root.getJSONArray("layers")
     if (rawLayers.length() == 0) throw IllegalArgumentException("composition has no layers")
 
@@ -54,17 +57,28 @@ class LooplayerRenderer(private val context: Context) {
     }
 
     val sampleRate = 48000
-    val totalSamples = ((masterMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
-    val mix = FloatArray(totalSamples * 2)
+    val cycleSamples = ((masterMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
+    val cycleMix = FloatArray(cycleSamples * 2)
 
     for (spec in specs) {
-      decodeAndMixAudio(spec, sampleRate, totalSamples, mix)
+      decodeAndMixAudio(spec, sampleRate, cycleSamples, cycleMix)
     }
 
     // Soft-clipping limiter across summed 5-track float bus so hot multi-layer sums never wrap/crackle
-    for (i in mix.indices) {
-      val x = mix[i]
-      mix[i] = if (x > 1f) 1f else if (x < -1f) -1f else x
+    for (i in cycleMix.indices) {
+      val x = cycleMix[i]
+      cycleMix[i] = if (x > 1f) 1f else if (x < -1f) -1f else x
+    }
+
+    // Tile the steady-state stereo cycle `loopRepeat` times (1x, 4x, or 8x)
+    val mix = if (loopRepeat == 1) {
+      cycleMix
+    } else {
+      FloatArray(cycleMix.size * loopRepeat).also { tiled ->
+        for (rep in 0 until loopRepeat) {
+          System.arraycopy(cycleMix, 0, tiled, rep * cycleMix.size, cycleMix.size)
+        }
+      }
     }
 
     val hasRootVideo = hasVideoTrack(specs.first().sourceUri)
@@ -78,13 +92,13 @@ class LooplayerRenderer(private val context: Context) {
       val videoTrack = if (hasRootVideo) copyVideoTrack(muxer, specs.first()) else -1
       muxer.start()
       writePcmToTrack(muxer, audioTrack, mix, sampleRate)
-      if (videoTrack >= 0) writeVideoSamples(muxer, videoTrack, specs.first())
+      if (videoTrack >= 0) writeVideoSamples(muxer, videoTrack, specs.first(), masterMs, loopRepeat)
       muxer.stop()
     } finally {
       muxer.release()
     }
 
-    return mapOf("uri" to "file://${outFile.absolutePath}", "durationMs" to masterMs)
+    return mapOf("uri" to "file://${outFile.absolutePath}", "durationMs" to totalDurationMs)
   }
 
   private fun hasVideoTrack(path: String): Boolean {
@@ -302,33 +316,44 @@ class LooplayerRenderer(private val context: Context) {
     }
   }
 
-  private fun writeVideoSamples(muxer: MediaMuxer, track: Int, root: LayerSpec) {
-    val extractor = MediaExtractor()
-    try {
-      extractor.setDataSource(root.sourceUri)
-      val videoIndex = findTrack(extractor, "video/")
-      if (videoIndex < 0) return
-      extractor.selectTrack(videoIndex)
-      val startUs = root.startMs * 1000
-      val endUs = root.endMs * 1000
-      extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-      val bufferInfo = MediaCodec.BufferInfo()
-      val buffer = ByteBuffer.allocate(1 shl 20)
-      while (true) {
-        val size = extractor.readSampleData(buffer, 0)
-        if (size < 0) break
-        val ptsUs = extractor.sampleTime
-        if (ptsUs >= endUs) break
-        if (ptsUs >= startUs) {
-          bufferInfo.set(0, size, ptsUs - startUs, extractor.sampleFlags)
-          buffer.position(0)
-          buffer.limit(size)
-          muxer.writeSampleData(track, buffer, bufferInfo)
+  private fun writeVideoSamples(
+    muxer: MediaMuxer,
+    track: Int,
+    root: LayerSpec,
+    masterMs: Long,
+    loopRepeat: Int,
+  ) {
+    val startUs = root.startMs * 1000
+    val endUs = root.endMs * 1000
+    val cycleOffsetUs = masterMs * 1000
+    val bufferInfo = MediaCodec.BufferInfo()
+    val buffer = ByteBuffer.allocate(1 shl 20)
+
+    for (rep in 0 until loopRepeat) {
+      val extractor = MediaExtractor()
+      try {
+        extractor.setDataSource(root.sourceUri)
+        val videoIndex = findTrack(extractor, "video/")
+        if (videoIndex < 0) return
+        extractor.selectTrack(videoIndex)
+        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        val repBaseUs = rep * cycleOffsetUs
+        while (true) {
+          val size = extractor.readSampleData(buffer, 0)
+          if (size < 0) break
+          val ptsUs = extractor.sampleTime
+          if (ptsUs >= endUs) break
+          if (ptsUs >= startUs) {
+            bufferInfo.set(0, size, repBaseUs + (ptsUs - startUs), extractor.sampleFlags)
+            buffer.position(0)
+            buffer.limit(size)
+            muxer.writeSampleData(track, buffer, bufferInfo)
+          }
+          extractor.advance()
         }
-        extractor.advance()
+      } finally {
+        extractor.release()
       }
-    } finally {
-      extractor.release()
     }
   }
 

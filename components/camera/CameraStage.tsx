@@ -69,10 +69,6 @@ export function CameraStage({
       ]}
     >
       <View style={styles.sideRail}>
-        <Text style={[styles.railLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>
-          metro
-        </Text>
-        {/* metronome toggle (deliberation 14) — click during count-in + recording */}
         <TouchableOpacity
           testID="metronome-toggle"
           onPress={onToggleMetronome}
@@ -88,12 +84,12 @@ export function CameraStage({
         >
           <Ionicons
             name={metronomeOn ? "pulse" : "pulse-outline"}
-            size={20}
+            size={22}
             color={metronomeOn ? colors.secondary : colors.mutedForeground}
           />
         </TouchableOpacity>
-        <Text style={[styles.railSub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-          {masterDuration ? `${bpm ?? "—"} bpm` : "—"}
+        <Text style={[styles.railSub, { fontFamily: font.mono, color: colors.foreground }]}>
+          {masterDuration && bpm ? `${bpm}` : "—"}
         </Text>
       </View>
 
@@ -119,65 +115,25 @@ export function CameraStage({
       >
         {audioOnly ? (
           <View testID="audio-only-stage" style={styles.audioStage}>
-            <View
-              style={[
-                styles.audioRingOuter,
-                {
-                  borderColor: isArmed
-                    ? `${colors.armedYellow}66`
-                    : isRecording
-                      ? `${colors.recordRed}66`
-                      : "rgba(255,255,255,0.09)",
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.audioRingInner,
-                  {
-                    borderColor: isArmed
-                      ? colors.armedYellow
-                      : isRecording
-                        ? colors.recordRed
-                        : colors.primary,
-                    backgroundColor: isRecording
-                      ? `${colors.recordRed}1A`
-                      : isArmed
-                        ? `${colors.armedYellow}1A`
-                        : "rgba(255,255,255,0.03)",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={isRecording ? "mic" : "mic-outline"}
-                  size={28}
-                  color={
-                    isRecording
-                      ? colors.recordRed
-                      : isArmed
-                        ? colors.armedYellow
-                        : colors.primary
-                  }
-                />
-              </View>
-            </View>
-            <Text style={[styles.audioModeTag, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
+            <Ionicons
+              name={isRecording ? "mic" : "mic-outline"}
+              size={36}
+              color={
+                isRecording
+                  ? colors.recordRed
+                  : isArmed
+                    ? colors.armedYellow
+                    : colors.primary
+              }
+            />
+            <Text style={[styles.audioModeTag, { fontFamily: font.medium, color: colors.foreground }]}>
               {isArmed
-                ? `next bar in ${beatsLeft}`
+                ? `${beatsLeft}`
                 : isRecording
-                  ? `recording layer ${loopsLength + 1}`
-                  : `audio only · ${workflowMode}`}
-            </Text>
-            <Text style={[styles.audioSubTag, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-              {isArmed
-                ? loopsLength === 0
-                  ? "count-in active · recording punches in on beat 1"
-                  : "groove continues · recording punches in on beat 1"
-                : isRecording
-                  ? "48 khz high-fidelity mic · camera off"
-                  : loopsLength > 0 && bpm
-                    ? `${loopsLength} layer${loopsLength === 1 ? "" : "s"} in groove · ${bpm} bpm`
-                    : "48 khz mic · zero video overhead"}
+                  ? `rec · ${loopsLength + 1}`
+                  : bpm
+                    ? `${bpm} bpm`
+                    : "audio"}
             </Text>
             <InputLevelMeter active={Boolean(showCamera)} />
           </View>
@@ -250,12 +206,11 @@ export function CameraStage({
           />
         )}
 
-        {/* Next-Bar Scheduled Visual Countdown Bar — works in both video and audio modes */}
         {isArmed && masterDuration && (
           <View testID="next-bar-banner" style={styles.barCountdownWrap} pointerEvents="none">
             <View style={styles.barCountdownHeader}>
-              <Text style={[styles.barCountdownLabel, { fontFamily: font.thin, color: colors.armedYellow, letterSpacing: tracking.wide }]}>
-                recording scheduled · next bar ({beatsLeft} beat{beatsLeft === 1 ? "" : "s"})
+              <Text style={[styles.barCountdownLabel, { fontFamily: font.medium, color: colors.armedYellow }]}>
+                {`in ${beatsLeft}`}
               </Text>
             </View>
             <View style={styles.barBeatsRow}>
@@ -285,9 +240,6 @@ export function CameraStage({
       </View>
 
       <View style={styles.sideRail}>
-        <Text style={[styles.railLabel, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>
-          monitor
-        </Text>
         <TouchableOpacity
           onPress={() => setMonitorSheetOpen(true)}
           onLongPress={() => setMonitorOn(!monitorOn)}
@@ -301,10 +253,10 @@ export function CameraStage({
           accessibilityRole="button"
           accessibilityLabel="Monitor device settings"
         >
-          <Ionicons name={monitorOn ? "headset" : "headset-outline"} size={20} color={monitorOn ? colors.primary : colors.mutedForeground} />
+          <Ionicons name={monitorOn ? "headset" : "headset-outline"} size={22} color={monitorOn ? colors.primary : colors.mutedForeground} />
         </TouchableOpacity>
         <VerticalFader value={monitorVolume} onChange={setMonitorVolumePersist} height={160} />
-        <Text style={[styles.railSub, { fontFamily: font.thin, color: colors.mutedForeground }]}>{Math.round(monitorVolume * 100)}%</Text>
+        <Text style={[styles.railSub, { fontFamily: font.mono, color: colors.foreground }]}>{Math.round(monitorVolume * 100)}%</Text>
       </View>
     </View>
   );
@@ -320,41 +272,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   sideRail: { width: 64, alignItems: "center", justifyContent: "center", gap: 14 },
-  railLabel: { fontSize: 9, letterSpacing: 2 },
-  railSub: { fontSize: 11, letterSpacing: 0.5 },
-  railBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  railSub: { fontSize: 13, letterSpacing: 0.4 },
+  railBtn: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   cameraFrame: { flex: 1, alignSelf: "stretch", overflow: "hidden", borderRadius: 18, borderWidth: 1, borderColor: "#333842", backgroundColor: "rgba(7,9,13,0.55)" },
   audioStage: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 18,
-    gap: 12,
-  },
-  audioRingOuter: {
-    width: 108,
-    height: 108,
-    borderRadius: 54,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  audioRingInner: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
+    gap: 14,
   },
   audioModeTag: {
-    fontSize: 13,
+    fontSize: 18,
     textAlign: "center",
-  },
-  audioSubTag: {
-    fontSize: 11,
-    textAlign: "center",
-    lineHeight: 16,
+    letterSpacing: 1,
   },
   barCountdownWrap: {
     position: "absolute",
@@ -375,7 +306,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   barCountdownLabel: {
-    fontSize: 10,
+    fontSize: 14,
     textAlign: "center",
   },
   barBeatsRow: {

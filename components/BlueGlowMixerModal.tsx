@@ -269,12 +269,7 @@ export default function BlueGlowMixerModal({
         <FaceplateShell testID="blue-glow-mixer-modal" style={styles.shell}>
           {/* Header */}
           <View style={styles.hd}>
-            <View style={styles.hdLeft}>
-              <Text style={styles.hdTitle}>LOOPLAYER MIXER CONSOLE</Text>
-              <View style={styles.hdTag}>
-                <Text style={styles.hdTagTxt}>BLUE GLOW · HEAVY METALLIC · KNOB SURFACE</Text>
-              </View>
-            </View>
+            <Text style={styles.hdTitle}>MIXER</Text>
             <TouchableOpacity
               testID="mixer-close"
               onPress={onClose}
@@ -282,7 +277,7 @@ export default function BlueGlowMixerModal({
               accessibilityRole="button"
               accessibilityLabel="Close mixer console"
             >
-              <Ionicons name="close" size={20} color={INK} />
+              <Ionicons name="close" size={22} color={INK} />
             </TouchableOpacity>
           </View>
 
@@ -390,11 +385,8 @@ export default function BlueGlowMixerModal({
               <BlueGlowMeter pct={group2MeterPct} />
             </MoonpondCorePlate>
 
-            {/* Rack parity strip — every knob mirrored as a plain horizontal slider */}
+            {/* Rack parity strip */}
             <View style={styles.rack}>
-              <Text style={styles.rackHeading}>
-                GENERIC SLIDER VIEW — SAME PARAMS (PLAIN RANGE INPUTS)
-              </Text>
               {MIXER_PARAMS.map((p) => (
                 <RackRangeRow
                   key={p.id}
@@ -406,9 +398,6 @@ export default function BlueGlowMixerModal({
                   }}
                 />
               ))}
-              <Text style={styles.note}>
-                master full-wide controls hold #6fb4ce · non-masters rotate the 8-chip ring · vertical drag + wheel + shift fine trim (×0.15) · rack sliders keep 1:1 keyboard & screen-reader parity.
-              </Text>
             </View>
           </ScrollView>
         </FaceplateShell>
@@ -447,14 +436,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   hdTitle: {
-    fontFamily: font.thin,
-    fontWeight: "100",
-    fontSize: 16,
-    letterSpacing: 4.5,
+    fontFamily: font.medium,
+    fontSize: 18,
+    letterSpacing: 3,
     color: BLUE,
-    textShadowColor: "rgba(111,180,206,0.7)",
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 16,
   },
   hdTag: {
     alignSelf: "flex-start",
@@ -497,32 +482,32 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   layerPillTxt: {
-    fontFamily: font.light,
-    fontSize: 10.5,
-    letterSpacing: 1,
+    fontFamily: font.medium,
+    fontSize: 13,
+    letterSpacing: 0.4,
     textTransform: "lowercase",
   },
   presetsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 7,
+    gap: 8,
   },
   presetBtn: {
     borderWidth: 1,
     borderColor: METAL.line,
     backgroundColor: "rgba(14,59,110,0.25)",
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   presetBtnOn: {
     backgroundColor: "rgba(111,180,206,0.18)",
     borderColor: BLUE,
   },
   presetTxt: {
-    fontFamily: font.thin,
-    fontSize: 10,
-    letterSpacing: 2,
+    fontFamily: font.medium,
+    fontSize: 13,
+    letterSpacing: 0.8,
     color: BLUE,
     textTransform: "lowercase",
   },
@@ -556,9 +541,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   rackName: {
-    width: 96,
-    fontFamily: font.light,
-    fontSize: 10.5,
+    width: 104,
+    fontFamily: font.medium,
+    fontSize: 13,
     color: INK,
     textTransform: "lowercase",
   },
@@ -577,10 +562,10 @@ const styles = StyleSheet.create({
     backgroundColor: BLUE,
   },
   rackVal: {
-    width: 62,
+    width: 68,
     textAlign: "right",
     fontFamily: font.mono,
-    fontSize: 10.5,
+    fontSize: 13,
     color: BLUE,
   },
   note: {

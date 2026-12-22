@@ -25,6 +25,17 @@ import type { Loop } from "@/context/LoopContext";
 import { getPreferredVideoMimeType, getSupportedMimeType } from "@/utils/web-recording";
 import { encodeAudioBufferWav } from "@/utils/wav";
 import { buildCompositionManifest, defaultLayerOpacity } from "@/lib/compositionManifest";
+import {
+  buildSeededSpaceImpulse,
+  computeCompositionTailMs,
+  connectOfflineLayerGraph,
+  foldTailIntoLoop,
+  LOOPLAYER_SPACE_SECONDS,
+  sanitizeLoopRepeat,
+  softLimitChannelInPlace,
+  tileLoopChannel,
+  type ExportLoopRepeat,
+} from "@/utils/spaceImpulse";
 
 export interface ExportedClip {
   layerIndex: number;
@@ -44,6 +55,7 @@ export interface CompositeClip {
   uri: string;
   windowMs: [number, number];
   layerCount: number;
+  loopRepeat?: ExportLoopRepeat;
 }
 
 function extensionForMime(mime: string): string {
@@ -120,21 +132,22 @@ function collectRecording(recorder: MediaRecorder, mimeType: string): Promise<Bl
   });
 }
 
-/* ───────────────── deterministic offline audio (deliberation 05) ──────── */
+/* ─────── deterministic offline audio + FX parity + social tiling (delib 05 & 19) ────── */
 
 /**
- * Render one pass of the master loop, sample-accurate, with an
- * OfflineAudioContext — the deterministic export pipeline. Zero ppm drift,
- * zero seam masks, zero boundary dips: each layer's phrase window is
- * scheduled exactly once from its decoded buffer at its layer gain.
+ * Render the master composition sample-accurately with an `OfflineAudioContext`,
+ * honoring every layer's live FX chain (`lowpass`, `echo` + `feedback`, and
+ * `space` convolver with the shared seeded room impulse), folding post-loop
+ * reverb/delay tails modulo `masterDuration` into a steady-state seamless loop,
+ * and tiling `loopRepeat` (`1×`, `4×`, or `8×`) times for social/DAW export.
  *
- * Throws when the browser lacks OfflineAudioContext or cannot decode a
- * layer (video-container audio decode fails in some browsers) — callers
- * fall back to the live graph capture.
+ * Throws when the browser lacks `OfflineAudioContext` or cannot decode a layer —
+ * callers fall back to live graph capture.
  */
-async function renderCompositeAudioOffline(
+export async function renderCompositeAudioOffline(
   loops: Loop[],
-  masterDuration: number
+  masterDuration: number,
+  loopRepeat: ExportLoopRepeat = 1
 ): Promise<AudioBuffer> {
   if (typeof window === "undefined") {
     throw new Error("Offline composite audio is web-only.");
@@ -147,9 +160,24 @@ async function renderCompositeAudioOffline(
     throw new Error("This browser lacks OfflineAudioContext.");
   }
 
+  const repeat = sanitizeLoopRepeat(loopRepeat);
   const sampleRate = 48000;
-  const length = Math.max(1, Math.ceil((masterDuration / 1000) * sampleRate));
-  const ctx = new OfflineCtor(2, length, sampleRate);
+  const loopSamples = Math.max(1, Math.round((masterDuration / 1000) * sampleRate));
+  const tailMs = computeCompositionTailMs(loops, LOOPLAYER_SPACE_SECONDS);
+  const tailSamples = Math.max(0, Math.ceil((tailMs / 1000) * sampleRate));
+  const renderLength = loopSamples + tailSamples;
+
+  const ctx = new OfflineCtor(2, renderLength, sampleRate);
+  const needsSpace = loops.some(
+    (l) =>
+      !l.muted &&
+      (l.volume ?? 1) > 0 &&
+      (l.fx?.preset === "space" || l.fx?.preset === "space+echo") &&
+      (l.fx?.mix ?? 0.45) > 0
+  );
+  const sharedImpulse = needsSpace
+    ? buildSeededSpaceImpulse(ctx, LOOPLAYER_SPACE_SECONDS)
+    : null;
 
   for (const loop of loops) {
     const uri = loop.fullRecordingUri || loop.videoUri;
@@ -162,38 +190,60 @@ async function renderCompositeAudioOffline(
     );
     const src = ctx.createBufferSource();
     src.buffer = decoded;
-    const gain = ctx.createGain();
-    gain.gain.value = loop.muted ? 0 : loop.volume ?? 1;
-    src.connect(gain);
-    gain.connect(ctx.destination);
+    const effectiveVol = loop.muted ? 0 : loop.volume ?? 1;
+    connectOfflineLayerGraph(ctx, src, ctx.destination, effectiveVol, loop.fx, sharedImpulse);
     src.start(0, startSec, durSec);
   }
 
-  return await ctx.startRendering();
+  const rawRendered = await ctx.startRendering();
+
+  // If completely dry (tailSamples === 0) and 1x repeat with <= 1 active layer at normal gain,
+  // foldTailIntoLoop is an exact identity copy while softLimitChannelInPlace leaves [-0.98, 0.98] untouched.
+  const outSamples = loopSamples * repeat;
+  const finalBuffer = ctx.createBuffer(2, outSamples, sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const rawCh = rawRendered.getChannelData(ch);
+    const foldedCycle =
+      tailSamples > 0 ? foldTailIntoLoop(rawCh, loopSamples) : rawCh.subarray(0, loopSamples);
+    const safeCycle = new Float32Array(foldedCycle.length);
+    safeCycle.set(foldedCycle);
+    softLimitChannelInPlace(safeCycle);
+    const tiled = tileLoopChannel(safeCycle, repeat);
+    finalBuffer.getChannelData(ch).set(tiled);
+  }
+
+  return finalBuffer;
+}
+
+function suffixForRepeat(repeat: ExportLoopRepeat): string {
+  return repeat > 1 ? ` (${repeat}x)` : "";
 }
 
 /**
- * Final-phase audio mix (web): the same deterministic offline render as
- * the video composite, delivered as a .wav download. Throws when offline
- * decode is unavailable — the panel surfaces the error. mp3 follows via
- * an encoder pass; the wav is the lossless master.
+ * Final-phase audio mix (web): the same deterministic FX-parity offline render
+ * as the video composite, folded seamlessly and tiled `loopRepeat` (`1× / 4× / 8×`)
+ * times into a lossless 48 kHz stereo `.wav` download.
  */
 export async function exportCompositionWavOnWeb(
   loops: Loop[],
-  masterDuration: number
+  masterDuration: number,
+  loopRepeat: ExportLoopRepeat = 1
 ): Promise<CompositeClip> {
   if (loops.length === 0 || !masterDuration) {
     throw new Error("Record a loop first — the master tempo is unset.");
   }
+  const repeat = sanitizeLoopRepeat(loopRepeat);
+  const totalDurationMs = masterDuration * repeat;
   const ordered = [...loops].sort((a, b) => a.layerIndex - b.layerIndex);
-  const rendered = await renderCompositeAudioOffline(ordered, masterDuration);
+  const rendered = await renderCompositeAudioOffline(ordered, masterDuration, repeat);
   const blob = encodeAudioBufferWav(rendered);
   return {
-    fileName: "Looplayer Composition.wav",
+    fileName: `Looplayer Composition${suffixForRepeat(repeat)}.wav`,
     mimeType: "audio/wav",
     uri: URL.createObjectURL(blob),
-    windowMs: [0, masterDuration],
+    windowMs: [0, totalDurationMs],
     layerCount: ordered.length,
+    loopRepeat: repeat,
   };
 }
 
@@ -217,7 +267,8 @@ interface CompositeLayer {
  */
 export async function exportCompositeOnWeb(
   loops: Loop[],
-  masterDuration: number
+  masterDuration: number,
+  loopRepeat: ExportLoopRepeat = 1
 ): Promise<CompositeClip> {
   if (typeof document === "undefined" || !("MediaRecorder" in window)) {
     throw new Error("Composite export needs a modern browser with MediaRecorder.");
@@ -225,6 +276,9 @@ export async function exportCompositeOnWeb(
   if (loops.length === 0 || masterDuration <= 0) {
     throw new Error("Nothing to export — record a loop first.");
   }
+
+  const repeat = sanitizeLoopRepeat(loopRepeat);
+  const totalDurationMs = masterDuration * repeat;
 
   const AudioContextCtor =
     window.AudioContext ||
@@ -272,8 +326,8 @@ export async function exportCompositeOnWeb(
     const g = canvas.getContext("2d");
     if (!g) throw new Error("Canvas 2D context unavailable.");
 
-    // Deterministic offline audio first — fall back to live graph capture.
-    const offlineBuffer = await renderCompositeAudioOffline(ordered, masterDuration).catch(
+    // Deterministic offline audio first (with full FX parity + wrapped tails + repeat tiling)
+    const offlineBuffer = await renderCompositeAudioOffline(ordered, masterDuration, repeat).catch(
       (err) => {
         console.warn("[export] offline audio unavailable — live capture fallback:", err);
         return null;
@@ -289,7 +343,7 @@ export async function exportCompositeOnWeb(
     if (offlineBuffer) {
       // Play the pre-rendered composite into the capture — mathematically
       // clean audio, aligned to the canvas epoch by construction (both are
-      // exactly masterDuration long and start together).
+      // exactly totalDurationMs long and start together).
       const srcNode = ctx.createBufferSource();
       srcNode.buffer = offlineBuffer;
       const dest = ctx.createMediaStreamDestination();
@@ -310,30 +364,33 @@ export async function exportCompositeOnWeb(
       srcNode.start();
       recorder.start(500);
 
-      await runCompositeFrames(layers, g, canvas, masterDuration, epoch, () => {
+      await runCompositeFrames(layers, g, canvas, masterDuration, repeat, epoch, () => {
         if (recorder.state !== "inactive") recorder.stop();
-        srcNode.stop();
+        try {
+          srcNode.stop();
+        } catch {
+          /* already ended */
+        }
       });
       const blob = await stopped;
 
       return {
-        fileName: `Looplayer Composition.${extensionForMime(blob.type)}`,
+        fileName: `Looplayer Composition${suffixForRepeat(repeat)}.${extensionForMime(blob.type)}`,
         mimeType: blob.type,
         uri: URL.createObjectURL(blob),
-        windowMs: [0, masterDuration],
+        windowMs: [0, totalDurationMs],
         layerCount: layers.length,
+        loopRepeat: repeat,
       };
     }
 
-    // ── live fallback: per-layer media element sources into the graph ────
+    // ── live fallback: per-layer media element sources routed through identical seeded FX chain ────
     const dest = ctx.createMediaStreamDestination();
+    const fallbackImpulse = buildSeededSpaceImpulse(ctx, LOOPLAYER_SPACE_SECONDS);
     for (const layer of layers) {
       const source = ctx.createMediaElementSource(layer.video);
-      const gain = ctx.createGain();
-      gain.gain.value = layer.loop.muted ? 0 : layer.loop.volume ?? 1;
-      source.connect(gain);
-      gain.connect(dest);
-      layer.gain = gain;
+      const effectiveVol = layer.loop.muted ? 0 : layer.loop.volume ?? 1;
+      connectOfflineLayerGraph(ctx, source, dest, effectiveVol, layer.loop.fx, fallbackImpulse);
     }
     dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
     const recorder = new MediaRecorder(stream, {
@@ -349,17 +406,18 @@ export async function exportCompositeOnWeb(
     const epoch = performance.now();
     recorder.start(500);
 
-    await runCompositeFrames(layers, g, canvas, masterDuration, epoch, () => {
+    await runCompositeFrames(layers, g, canvas, masterDuration, repeat, epoch, () => {
       if (recorder.state !== "inactive") recorder.stop();
     });
     const blob = await stopped;
 
     return {
-      fileName: `Looplayer Composition.${extensionForMime(blob.type)}`,
+      fileName: `Looplayer Composition${suffixForRepeat(repeat)}.${extensionForMime(blob.type)}`,
       mimeType: blob.type,
       uri: URL.createObjectURL(blob),
-      windowMs: [0, masterDuration],
+      windowMs: [0, totalDurationMs],
       layerCount: layers.length,
+      loopRepeat: repeat,
     };
   } finally {
     created.forEach(releaseVideoElement);
@@ -368,37 +426,52 @@ export async function exportCompositeOnWeb(
 }
 
 /**
- * Drive the composite canvas for exactly one master loop: per-frame draw of
- * every layer at the loop position, with each video clamped to its window.
- * Resolves when the loop wraps; the guard adds two seconds of headroom.
+ * Drive the composite canvas for `loopRepeat` master loop cycles (`1×`, `4×`, or `8×`):
+ * per-frame draw of every layer at the modulo loop position, with each video
+ * clamped/re-seeked cleanly across cycle boundaries.
  */
 async function runCompositeFrames(
   layers: CompositeLayer[],
   g: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
   masterDuration: number,
+  loopRepeat: ExportLoopRepeat,
   epoch: number,
   onDone: () => void
 ): Promise<void> {
+  const totalDurationMs = masterDuration * sanitizeLoopRepeat(loopRepeat);
   return new Promise<void>((resolve) => {
-    let lastPos = 0;
-    let wrapped = false;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guardTimer);
+      onDone();
+      resolve();
+    };
     let frames = 0;
     const draw = () => {
-      const pos = (performance.now() - epoch) % masterDuration;
-      if (pos < lastPos) wrapped = true;
-      lastPos = pos;
+      if (settled) return;
+      const elapsed = Math.max(0, performance.now() - epoch);
+      if (elapsed >= totalDurationMs && frames > 15) {
+        finish();
+        return;
+      }
+      const pos = elapsed % masterDuration;
 
-      g.fillStyle = "#000";
+      g.fillStyle = "#07090d";
       g.fillRect(0, 0, canvas.width, canvas.height);
 
       for (const layer of layers) {
         const { video, loop } = layer;
         const target = loop.startTrim + pos;
         const actual = video.currentTime * 1000;
-        if (Math.abs(actual - target) > 120 && !video.seeking) {
+        if ((video.ended || Math.abs(actual - target) > 120) && !video.seeking) {
           try {
             video.currentTime = Math.max(0, Math.min(loop.endTrim, target) / 1000);
+            if (video.paused) {
+              video.play().catch(() => {});
+            }
           } catch { /* keep drawing; next frame re-clamps */ }
         }
         if (video.readyState < 2 || video.videoWidth === 0) continue;
@@ -418,19 +491,11 @@ async function runCompositeFrames(
       }
 
       frames += 1;
-      if (wrapped && pos >= 0 && frames > 30) {
-        onDone();
-        resolve();
-        return;
-      }
       requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-    // Hard guard: one loop plus two seconds of headroom.
-    setTimeout(() => {
-      onDone();
-      resolve();
-    }, masterDuration + 2000);
+    // Hard guard: full multi-loop duration plus 2.5 seconds of headroom.
+    const guardTimer = setTimeout(finish, totalDurationMs + 2500);
   });
 }
 
@@ -580,23 +645,34 @@ async function copyClipOnNative(loop: Loop): Promise<ExportedClip> {
  */
 export async function exportCompositeOnNative(
   loops: Loop[],
-  masterDuration: number
+  masterDuration: number,
+  loopRepeat: ExportLoopRepeat = 1
 ): Promise<CompositeClip> {
+  const repeat = sanitizeLoopRepeat(loopRepeat);
+  const totalDurationMs = masterDuration * repeat;
   const ordered = [...loops].sort((a, b) => a.layerIndex - b.layerIndex);
-  const manifest = buildCompositionManifest(ordered, masterDuration);
+  const manifest = buildCompositionManifest(
+    ordered,
+    masterDuration,
+    (l) => `Layer ${l.layerIndex + 1}`,
+    repeat
+  );
 
   // Engine path — only resolvable in a build that bundles the native module.
   try {
     const { renderCompositionNative } = await import("@/modules/looplayer-engine");
-      const rendered = await renderCompositionNative(JSON.stringify(manifest));
+    const rendered = await renderCompositionNative(JSON.stringify(manifest));
     if (rendered?.uri) {
       const isAudioOnlyFile = rendered.uri.toLowerCase().endsWith(".m4a");
       return {
-        fileName: isAudioOnlyFile ? "Looplayer Composition.m4a" : "Looplayer Composition.mp4",
+        fileName: isAudioOnlyFile
+          ? `Looplayer Composition${suffixForRepeat(repeat)}.m4a`
+          : `Looplayer Composition${suffixForRepeat(repeat)}.mp4`,
         mimeType: isAudioOnlyFile ? "audio/mp4" : "video/mp4",
         uri: rendered.uri,
-        windowMs: [0, masterDuration],
+        windowMs: [0, totalDurationMs],
         layerCount: ordered.length,
+        loopRepeat: repeat,
       };
     }
   } catch {
@@ -614,16 +690,17 @@ export async function exportCompositeOnNative(
   const exportDir = new Directory(Paths.document, "Looplayer Exports");
   if (!exportDir.exists) exportDir.create({ intermediates: true });
 
-  const manifestFile = new File(exportDir, "Looplayer Composition.json");
+  const manifestFile = new File(exportDir, `Looplayer Composition${suffixForRepeat(repeat)}.json`);
   if (manifestFile.exists) manifestFile.delete();
   manifestFile.write(JSON.stringify(manifest, null, 2));
 
   return {
-    fileName: "Looplayer Composition.json",
+    fileName: `Looplayer Composition${suffixForRepeat(repeat)}.json`,
     mimeType: "application/json",
     uri: manifestFile.uri,
-    windowMs: [0, masterDuration],
+    windowMs: [0, totalDurationMs],
     layerCount: ordered.length,
+    loopRepeat: repeat,
   };
 }
 

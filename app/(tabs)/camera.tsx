@@ -98,8 +98,8 @@ const shH = StyleSheet.create({
   },
   close: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   center: { flex: 1, alignItems: "center", gap: 2 },
-  title: { fontSize: 13 },
-  sub: { fontSize: 12 },
+  title: { fontSize: 17 },
+  sub: { fontSize: 13 },
 });
 
 type RatioKind = "1:1" | "4:5" | "9:16";
@@ -799,78 +799,52 @@ export default function CameraScreen() {
           />
         )}
 
-        {/* Status + count-in — displays ABOVE the record button */}
-        <View style={styles.statusBlock}>
-          <Text
-            testID="status-line"
-            style={[styles.statusLine, { fontFamily: font.thin, color: colors.mutedForeground }]}
-          >
-            {isRecording && `recording ${formatDuration(recordingDuration)} — tap stop to ${isFreeplay ? "trim clip" : "drop the loop"}`}
-            {isArmed && `recording scheduled at next bar (${Math.max(1, Math.ceil(armRemainingFrac * beatsPerLoop))} beat${Math.ceil(armRemainingFrac * beatsPerLoop) === 1 ? "" : "s"}) — tap to cancel`}
-            {!isRecording && !isArmed && loops.length === 0 && (isFreeplay
-              ? "freeplay · tap record to capture layer 1, then trim"
-              : setConfig.targetBpm
-                ? `${setConfig.targetBpm} bpm count-in ready · tap record for 1-bar pre-roll`
-                : "tap record to begin your first loop")}
-            {!isRecording && !isArmed && envelopeLoop && (envelopeLoop.layerIndex === 0
-              ? (isMasterLocked
-                  ? "master locked · drag to place window"
-                  : "drag handles or pinch for loop length · drag body to place · tap checkmark to lock")
-              : "your take is in the loop — drag the envelope to place it")}
-            {!isRecording && !isArmed && !envelopeLoop && isFinalized && "composition saved · tap a track to re-trim"}
-            {!isRecording && !isArmed && !envelopeLoop && !isFinalized && loops.length > 0
-              && `${loops.length}/${maxLoops} layers · ${bpm ?? "—"} bpm · ${isFreeplay ? "freeplay" : "guided"} · ${loops.length >= maxLoops ? "stack full · tap save" : `record layer ${loops.length + 1}`}`}
-          </Text>
-        </View>
-
-        {/* Utility row just above transport: monitor left, trim right */}
-        <View style={styles.utilRow}>
-          <View style={[styles.sideCell, styles.cellLeft]}>
-            {!showCamera && loops.length > 0 && (
-              <View style={styles.leftCluster}>
-                <MonitorCompact
-                  monitorOn={monitorOn}
-                  route={monitorRoute}
-                  onToggle={() => setMonitorOn(!monitorOn)}
-                  onOpenSettings={() => setMonitorSheetOpen(true)}
-                />
-                {/* metronome ball removed 2026-10-05 — restore: <Metronome beatsPerLoop={beatsPerLoop} active={loopsPlaying} prominent={isRecording} /> */}
-              </View>
-            )}
+        {/* Utility row: monitor left, mixer + trim right */}
+        {((!showCamera && loops.length > 0) || showTrim) && (
+          <View style={styles.utilRow}>
+            <View style={[styles.sideCell, styles.cellLeft]}>
+              {!showCamera && loops.length > 0 && (
+                <View style={styles.leftCluster}>
+                  <MonitorCompact
+                    monitorOn={monitorOn}
+                    route={monitorRoute}
+                    onToggle={() => setMonitorOn(!monitorOn)}
+                    onOpenSettings={() => setMonitorSheetOpen(true)}
+                  />
+                </View>
+              )}
+            </View>
+            <View style={[styles.sideCell, styles.cellRight]}>
+              {showTrim && (
+                <View style={styles.rightCluster}>
+                  <TouchableOpacity
+                    testID="mixer-btn"
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setShowMixer(true);
+                    }}
+                    style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open rotary mixer console"
+                  >
+                    <Ionicons name="options-outline" size={20} color={BLUE} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="trim-btn"
+                    onPress={handleTrimPress}
+                    style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open trim envelope"
+                  >
+                    <Ionicons name="cut-outline" size={20} color={colors.foreground} />
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
           </View>
-          <View style={styles.sideCell} />
-          <View style={[styles.sideCell, styles.cellRight]}>
-            {showTrim && (
-              <View style={styles.rightCluster}>
-                <TouchableOpacity
-                  testID="mixer-btn"
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setShowMixer(true);
-                  }}
-                  style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open rotary mixer console"
-                >
-                  <Ionicons name="options-outline" size={18} color={BLUE} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  testID="trim-btn"
-                  onPress={handleTrimPress}
-                  style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open trim envelope"
-                >
-                  <Ionicons name="cut-outline" size={18} color={colors.foreground} />
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        </View>
+        )}
 
-        {/* Transport — one intelligent workflow in glass: the primary orb
-            morphs begin → stop → record → cancel → play, with the armed
-            countdown living inside it. Save rides at the right end. */}
+        {/* Unified 4-action bottom control bar: Record · Play/Pause · Save · Export */}
         <View style={styles.controlRow}>
           <Transport
             isRecording={isRecording}
@@ -885,90 +859,10 @@ export default function CameraScreen() {
             disabled={!canRecord && !isRecording && !isArmed && !isFinalized}
             onPrimary={handleRecordPress}
             onTogglePlayback={toggleGlobalPlayback}
+            onSave={handleSaveToMenu}
+            onExport={() => setShowExport(true)}
           />
-
-          <View style={styles.deckSpacer} />
-
-          <View style={[styles.sideCell, styles.cellRight]}>
-            {showSave && (
-              <TouchableOpacity
-                testID="save-menu-btn"
-                onPress={handleSaveToMenu}
-                style={[styles.iconBtn, { borderColor: colors.line, backgroundColor: "rgba(14,59,110,0.22)" }]}
-                accessibilityRole="button"
-                accessibilityLabel="Save project"
-              >
-                <Ionicons name="save-outline" size={18} color={colors.foreground} />
-              </TouchableOpacity>
-            )}
-          </View>
         </View>
-
-        {/* Next layer — below the core controls. Arms the next take while
-            layers remain; saves the composition once the stack is full. */}
-        {!isTrimming && !isBrowsing && !isArmed && !isRecording && loops.length > 0 && (
-          <TouchableOpacity
-            testID="next-layer-btn"
-            onPress={() => {
-              if (isFinalized) return;
-              if (loops.length >= maxLoops) {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                finalizeProject();
-                // FINALIZE restarts the clock from 0 — re-anchor the stack.
-                setTakeNonce((n) => n + 1);
-              } else if (isFreeplay) {
-                void handleStartRecording();
-              } else {
-                armForNextTake();
-              }
-            }}
-            style={[
-              styles.saveBtn,
-              {
-                backgroundColor: isFinalized ? "transparent" : BLUE_DEEP,
-                borderColor: BLUE,
-                overflow: "hidden",
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={loops.length >= maxLoops ? "Save project" : "Next layer"}
-          >
-            {!isFinalized && (
-              <LinearGradient
-                colors={[BLUE_DEEP, BLUE]}
-                start={{ x: 0, y: 0.5 }}
-                end={{ x: 1, y: 0.5 }}
-                style={StyleSheet.absoluteFill}
-              />
-            )}
-            <Ionicons
-              name={
-                isFinalized
-                  ? "checkmark"
-                  : loops.length >= maxLoops
-                    ? "save-outline"
-                    : "arrow-forward"
-              }
-              size={16}
-              color={isFinalized ? BLUE : ON_TEXT}
-            />
-            <Text
-              style={[
-                styles.saveTxt,
-                {
-                  fontFamily: font.thin,
-                  color: isFinalized ? BLUE : ON_TEXT,
-                },
-              ]}
-            >
-              {isFinalized
-                ? "saved · auto-stored"
-                : loops.length >= maxLoops
-                  ? "save"
-                  : "next layer"}
-            </Text>
-          </TouchableOpacity>
-        )}
         </ScrollView>
 
         {/* Status line moved ABOVE the record button (statusBlock) */}
@@ -1169,12 +1063,11 @@ const styles = StyleSheet.create({
 
   controlRow: {
     flexDirection: "row", alignItems: "center",
-    justifyContent: "center", paddingHorizontal: 24,
+    justifyContent: "center",
   },
-  deckSpacer: { flex: 1 },
   utilRow: {
     flexDirection: "row", alignItems: "center",
-    justifyContent: "center", paddingHorizontal: 32,
+    justifyContent: "space-between", paddingHorizontal: 18,
   },
   sideCell: { flex: 1, alignItems: "center" },
   cellLeft: { alignItems: "flex-start" },

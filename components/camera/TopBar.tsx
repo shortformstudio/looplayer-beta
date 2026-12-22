@@ -12,48 +12,33 @@ function TopBtn({
   name,
   color,
   label,
-  caption,
 }: {
   onPress: () => void;
   onLongPress?: () => void;
   name: keyof typeof Ionicons.glyphMap;
   color: string;
   label: string;
-  caption: string;
+  caption?: string;
 }) {
   const colors = useColors();
   return (
-    <View style={topS.wrap}>
-      <TouchableOpacity
-        onPress={onPress}
-        onLongPress={onLongPress}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        hitSlop={8}
-        style={[topS.btn, { borderColor: colors.border }]}
-      >
-        <Ionicons name={name} size={17} color={color} />
-      </TouchableOpacity>
-      <Text style={[topS.cap, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-        {caption}
-      </Text>
-    </View>
+    <TouchableOpacity
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      style={[topS.btn, { borderColor: colors.border }]}
+    >
+      <Ionicons name={name} size={19} color={color} />
+    </TouchableOpacity>
   );
 }
 const topS = StyleSheet.create({
-  wrap: {
-    alignItems: "center",
-    gap: 2,
-    minWidth: 28,
-  },
-  cap: {
-    fontSize: 6.5,
-    letterSpacing: 0.8,
-  },
   btn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -191,55 +176,29 @@ export function CameraTopBar({
             accessibilityLabel={`${bpm ?? "—"} bpm, ${beatsPerLoop} beats per loop — tap to change the beat grid`}
           >
             <Text style={[styles.bpmVal, { fontFamily: font.mono, color: colors.primary }]}>{bpm ?? "—"}</Text>
-            <Text style={[styles.bpmLabel, { fontFamily: font.thin, color: colors.mutedForeground }]}>BPM</Text>
+            <Text style={[styles.bpmLabel, { fontFamily: font.medium, color: colors.mutedForeground }]}>BPM</Text>
           </TouchableOpacity>
         )}
-        {showSave && (
-          <TopBtn
-            name="save-outline"
-            color={colors.foreground}
-            label="Save project and go to menu"
-            caption="save"
-            onPress={onSave}
-          />
-        )}
-        {loopsLength > 0 && (
-          <TopBtn
-            name="share-outline"
-            color={colors.foreground}
-            label="Export project"
-            caption="export"
-            onPress={() => {
-              setShowExport(true);
-            }}
-          />
-        )}
         {!isRecording && !isArmed && canUndo && onUndo && (
-          <View style={topS.wrap}>
-            <TouchableOpacity
-              testID="undo-btn"
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                onUndo();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={undoLabel ?? "Undo last action"}
-              hitSlop={8}
-              style={[topS.btn, { borderColor: colors.primary }]}
-            >
-              <Ionicons name="arrow-undo-outline" size={16} color={colors.primary} />
-            </TouchableOpacity>
-            <Text style={[topS.cap, { fontFamily: font.thin, color: colors.primary }]}>
-              undo
-            </Text>
-          </View>
+          <TouchableOpacity
+            testID="undo-btn"
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              onUndo();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={undoLabel ?? "Undo last action"}
+            hitSlop={8}
+            style={[topS.btn, { borderColor: colors.primary }]}
+          >
+            <Ionicons name="arrow-undo-outline" size={18} color={colors.primary} />
+          </TouchableOpacity>
         )}
         {!isRecording && !isArmed && (
           <TopBtn
             name="layers-outline"
             color={colors.foreground}
             label="Song slots"
-            caption="slots"
             onPress={() => {
               setShowSlots(true);
             }}
@@ -250,7 +209,6 @@ export function CameraTopBar({
             name="trash-outline"
             color={clearArmed ? colors.recordRed : colors.mutedForeground}
             label={clearArmed ? "Tap again to clear the project" : "Clear project — tap twice"}
-            caption={clearArmed ? "sure?" : "clear"}
             onPress={handleClearPress}
           />
         )}
@@ -259,7 +217,6 @@ export function CameraTopBar({
             name="camera-reverse-outline"
             color={colors.foreground}
             label="Flip camera"
-            caption="flip"
             onPress={() => {
               setFacing((f) => (f === "back" ? "front" : "back"));
             }}
@@ -293,9 +250,9 @@ const styles = StyleSheet.create({
   topSide: { flexShrink: 0, flexDirection: "row", alignItems: "flex-start", gap: 6 },
   topCenter: { flex: 1, alignItems: "center", minWidth: 0 },
   topRight: { flexShrink: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 5 },
-  wordmark: { fontSize: 13, letterSpacing: 6 },
-  timer: { fontSize: 13, letterSpacing: 2 },
-  armedLabel: { fontSize: 11, letterSpacing: 3 },
+  wordmark: { fontSize: 16, letterSpacing: 4 },
+  timer: { fontSize: 16, letterSpacing: 1.5 },
+  armedLabel: { fontSize: 14, letterSpacing: 2 },
   finLane: {
     position: "absolute",
     left: 0,
@@ -308,11 +265,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
-  finTxt: { fontSize: 9, letterSpacing: 3 },
+  finTxt: { fontSize: 11, letterSpacing: 2 },
   savedRow: { flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 8 },
-  savedDot: { width: 5, height: 5, borderRadius: 3 },
-  layerCount: { fontSize: 13, letterSpacing: 1 },
-  bpmBox: { alignItems: "center", paddingTop: 2 },
-  bpmVal: { fontSize: 15, lineHeight: 17 },
-  bpmLabel: { fontSize: 8, letterSpacing: 1.5 },
+  savedDot: { width: 6, height: 6, borderRadius: 3 },
+  layerCount: { fontSize: 15, letterSpacing: 0.6 },
+  bpmBox: { alignItems: "center", paddingTop: 2, paddingHorizontal: 4 },
+  bpmVal: { fontSize: 17, lineHeight: 19 },
+  bpmLabel: { fontSize: 10, letterSpacing: 1 },
 });

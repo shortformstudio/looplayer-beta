@@ -72,13 +72,10 @@ export default function SlotsSheet({ visible, onClose }: SlotsSheetProps) {
           <Text
             style={[
               styles.title,
-              { fontFamily: font.thin, color: colors.primary, letterSpacing: tracking.wide },
+              { fontFamily: font.medium, color: colors.primary },
             ]}
           >
-            song slots
-          </Text>
-          <Text style={[styles.sub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-            five memory slots · loading a slot halts the loop and mounts the saved one
+            slots
           </Text>
 
           <ScrollView style={styles.list}>
@@ -185,8 +182,8 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     backgroundColor: "rgba(111,180,206,0.35)",
   },
-  title: { fontSize: 13, textAlign: "center" },
-  sub: { fontSize: 11, textAlign: "center", lineHeight: 15 },
+  title: { fontSize: 18, textAlign: "center" },
+  sub: { fontSize: 13, textAlign: "center", lineHeight: 18 },
   list: { maxHeight: 280, flexGrow: 0 },
   row: {
     flexDirection: "row",
@@ -194,26 +191,26 @@ const styles = StyleSheet.create({
     gap: 12,
     borderWidth: 1,
     borderRadius: 14,
-    padding: 12,
+    padding: 13,
     marginBottom: 8,
   },
   num: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  numTxt: { fontSize: 13 },
+  numTxt: { fontSize: 15 },
   info: { flex: 1, gap: 2 },
-  infoMain: { fontSize: 13 },
-  infoSub: { fontSize: 11 },
+  infoMain: { fontSize: 15 },
+  infoSub: { fontSize: 13 },
   loadBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 10,
   },
-  loadTxt: { fontSize: 12, letterSpacing: 1 },
+  loadTxt: { fontSize: 14, letterSpacing: 0.6 },
   saveBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -221,12 +218,12 @@ const styles = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     borderRadius: 14,
-    paddingVertical: 13,
+    paddingVertical: 14,
   },
-  saveTxt: { fontSize: 13, letterSpacing: 1.5 },
+  saveTxt: { fontSize: 15, letterSpacing: 0.8 },
   closeBtn: {
     alignItems: "center",
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
-  closeTxt: { fontSize: 13, letterSpacing: 1 },
+  closeTxt: { fontSize: 15, letterSpacing: 0.8 },
 });

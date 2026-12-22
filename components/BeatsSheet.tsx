@@ -27,12 +27,9 @@ export default function BeatsSheet({ visible, current, onSelect, onClose }: Beat
       <View style={styles.backdrop}>
         <View style={[styles.sheet, { backgroundColor: "#141a1d", borderColor: colors.line }]}>
           <Text
-            style={[styles.title, { fontFamily: font.thin, color: colors.primary, letterSpacing: tracking.wide }]}
+            style={[styles.title, { fontFamily: font.medium, color: colors.primary }]}
           >
-            beat grid
-          </Text>
-          <Text style={[styles.sub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-            re-divides the grid inside the same loop length · your audio stays untouched
+            beats
           </Text>
 
           <View style={styles.row}>
@@ -94,19 +91,19 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 12,
   },
-  title: { fontSize: 13, textAlign: "center" },
-  sub: { fontSize: 11, textAlign: "center", lineHeight: 15 },
+  title: { fontSize: 18, textAlign: "center" },
+  sub: { fontSize: 13, textAlign: "center", lineHeight: 18 },
   row: { flexDirection: "row", gap: 8, justifyContent: "center" },
   chip: {
     flex: 1,
     borderWidth: 1,
     borderRadius: 14,
-    paddingVertical: 12,
+    paddingVertical: 14,
     alignItems: "center",
-    gap: 2,
+    gap: 3,
   },
-  chipTxt: { fontSize: 18 },
-  chipSub: { fontSize: 8, letterSpacing: 1 },
-  closeBtn: { alignItems: "center", paddingVertical: 4 },
-  closeTxt: { fontSize: 13, letterSpacing: 1 },
+  chipTxt: { fontSize: 20 },
+  chipSub: { fontSize: 12, letterSpacing: 0.5 },
+  closeBtn: { alignItems: "center", paddingVertical: 8 },
+  closeTxt: { fontSize: 15, letterSpacing: 0.8 },
 });

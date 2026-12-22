@@ -33,6 +33,11 @@
  */
 
 import type { LayerFx } from "@/lib/loopTypes";
+import {
+  buildSeededSpaceImpulse,
+  LOOPLAYER_SPACE_SECONDS,
+  normalizeLayerFx,
+} from "@/utils/spaceImpulse";
 
 interface FxNodes {
   filter: BiquadFilterNode | null;
@@ -106,7 +111,7 @@ export function ensureGraph(): AudioContext | null {
       state.master = state.ctx.createGain();
       state.master.gain.value = 1;
       state.master.connect(state.ctx.destination);
-      state.impulse = buildSpaceImpulse(state.ctx, 2.2);
+      state.impulse = buildSeededSpaceImpulse(state.ctx, LOOPLAYER_SPACE_SECONDS);
       if (__DEV__) {
         console.log(
           "[web-audio] graph active · baseLatency:",
@@ -125,19 +130,7 @@ export function ensureGraph(): AudioContext | null {
   return state.ctx;
 }
 
-/** Procedural space — exponential-decay stereo noise, no IR files. */
-function buildSpaceImpulse(ctx: AudioContext, seconds: number): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const len = Math.max(1, Math.floor(seconds * sr));
-  const buffer = ctx.createBuffer(2, len, sr);
-  for (let ch = 0; ch < 2; ch++) {
-    const data = buffer.getChannelData(ch);
-    for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
-    }
-  }
-  return buffer;
-}
+/** Deterministic seeded procedural space (Deliberation 19) — matches offline export bit-for-bit. */
 
 /** Route a layer's video element into the graph. Idempotent per element. */
 export function attachLayer(id: string, el: HTMLMediaElement): boolean {
@@ -287,17 +280,14 @@ export function setLayerFx(id: string, fx: LayerFx | null | undefined): void {
   // Same topology preset -> update AudioParams smoothly in place (0 clicks, 0 convolver GC churn!)
   if (want && prev && want.preset === prev.preset && layer.fxNodes.filter) {
     layer.fx = want;
+    const norm = normalizeLayerFx(want);
     const t = ctx.currentTime;
-    const filterHz = Math.max(80, Math.min(20000, want.filterHz ?? 3200));
-    const mix = Math.max(0, Math.min(1, want.mix ?? 0.45));
-    const delaySec = Math.max(0.01, Math.min(1.95, (want.delayMs ?? 260) / 1000));
-    const fb = Math.max(0, Math.min(0.9, want.feedback ?? 0.42));
     try {
-      layer.fxNodes.filter.frequency.setTargetAtTime(filterHz, t, 0.018);
-      if (layer.fxNodes.delay) layer.fxNodes.delay.delayTime.setTargetAtTime(delaySec, t, 0.025);
-      if (layer.fxNodes.feedback) layer.fxNodes.feedback.gain.setTargetAtTime(fb, t, 0.018);
-      if (layer.fxNodes.delayGain) layer.fxNodes.delayGain.gain.setTargetAtTime(mix, t, 0.018);
-      if (layer.fxNodes.wet) layer.fxNodes.wet.gain.setTargetAtTime(mix, t, 0.018);
+      layer.fxNodes.filter.frequency.setTargetAtTime(norm.filterHz, t, 0.018);
+      if (layer.fxNodes.delay) layer.fxNodes.delay.delayTime.setTargetAtTime(norm.delaySec, t, 0.025);
+      if (layer.fxNodes.feedback) layer.fxNodes.feedback.gain.setTargetAtTime(norm.feedback, t, 0.018);
+      if (layer.fxNodes.delayGain) layer.fxNodes.delayGain.gain.setTargetAtTime(norm.mix, t, 0.018);
+      if (layer.fxNodes.wet) layer.fxNodes.wet.gain.setTargetAtTime(norm.mix, t, 0.018);
     } catch {
       /* param schedule fallback */
     }
@@ -310,15 +300,14 @@ export function setLayerFx(id: string, fx: LayerFx | null | undefined): void {
   if (!want) return;
 
   const nodes: FxNodes = { filter: null, delay: null, delayGain: null, feedback: null, convolver: null, wet: null };
-  const wantSpace = want.preset === "space" || want.preset === "space+echo";
-  const wantEcho = want.preset === "echo" || want.preset === "space+echo";
-  const mix = want.mix ?? 0.45;
+  const norm = normalizeLayerFx(want);
+  const { wantSpace, wantEcho, mix } = norm;
   const t = ctx.currentTime;
 
   // Insert the filter between the volume gain and master.
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.value = want.filterHz ?? 3200;
+  filter.frequency.value = norm.filterHz;
   filter.Q.value = 0.6;
   layer.gain.disconnect();
   layer.gain.connect(filter);
@@ -327,12 +316,12 @@ export function setLayerFx(id: string, fx: LayerFx | null | undefined): void {
 
   if (wantEcho) {
     const delay = ctx.createDelay(2.0);
-    delay.delayTime.value = (want.delayMs ?? 260) / 1000;
+    delay.delayTime.value = norm.delaySec;
     const delayGain = ctx.createGain();
     delayGain.gain.setValueAtTime(0, t);
     delayGain.gain.linearRampToValueAtTime(mix, t + 0.05);
     const feedback = ctx.createGain();
-    feedback.gain.value = want.feedback ?? 0.42;
+    feedback.gain.value = norm.feedback;
     filter.connect(delay);
     delay.connect(delayGain);
     delayGain.connect(state.master);

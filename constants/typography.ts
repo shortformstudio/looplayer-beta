@@ -7,16 +7,16 @@ import { Platform } from "react-native";
  * Android: Best-match system equivalents
  */
 export const font = {
-  thin:   Platform.OS === "ios" ? "AvenirNext-UltraLight" : "sans-serif-thin",
-  light:  Platform.OS === "ios" ? "AvenirNext-Regular"    : "sans-serif-light",
+  thin:   Platform.OS === "ios" ? "AvenirNext-Regular"    : "sans-serif",
+  light:  Platform.OS === "ios" ? "AvenirNext-Regular"    : "sans-serif",
   medium: Platform.OS === "ios" ? "AvenirNext-Medium"     : "sans-serif-medium",
   demi:   Platform.OS === "ios" ? "AvenirNext-DemiBold"   : "sans-serif-medium",
   mono:   Platform.OS === "ios" ? "Menlo"                 : "monospace",
 };
 
-/** Generous tracking for editorial feel */
+/** Crisp, readable tracking */
 export const tracking = {
-  wide:   2.0,
-  normal: 0.6,
+  wide:   1.2,
+  normal: 0.4,
   tight: -0.2,
 };

@@ -71,15 +71,10 @@ export default function SaveSheet({
               <Text
                 style={[
                   styles.title,
-                  { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide },
+                  { fontFamily: font.medium, color: colors.foreground },
                 ]}
               >
-                save project
-              </Text>
-              <Text
-                style={[styles.sub, { fontFamily: font.thin, color: colors.mutedForeground }]}
-              >
-                {layerCount} layer{layerCount !== 1 ? "s" : ""} · name it, then choose where it goes
+                save
               </Text>
 
               <TextInput
@@ -181,24 +176,24 @@ const styles = StyleSheet.create({
   body: {
     gap: 12,
   },
-  title: { fontSize: 15, textAlign: "center" },
-  sub: { fontSize: 12, textAlign: "center" },
+  title: { fontSize: 18, textAlign: "center" },
+  sub: { fontSize: 14, textAlign: "center" },
   input: {
     borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 16,
-    paddingVertical: 13,
-    fontSize: 15,
+    paddingVertical: 14,
+    fontSize: 16,
   },
   primaryBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 13,
+    paddingVertical: 15,
     borderRadius: 14,
   },
-  primaryTxt: { fontSize: 14, letterSpacing: 2 },
+  primaryTxt: { fontSize: 16, letterSpacing: 1 },
   row: { flexDirection: "row", gap: 10 },
   column: { gap: 10 },
   secBtn: {
@@ -207,11 +202,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 12,
+    paddingVertical: 14,
     borderRadius: 14,
     borderWidth: 1,
   },
-  secTxt: { fontSize: 13, letterSpacing: 1.5 },
+  secTxt: { fontSize: 15, letterSpacing: 0.8 },
   close: { alignItems: "center", paddingVertical: 10, paddingHorizontal: 24 },
-  closeTxt: { fontSize: 12, letterSpacing: 2 },
+  closeTxt: { fontSize: 14, letterSpacing: 1 },
 });

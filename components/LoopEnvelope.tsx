@@ -339,14 +339,10 @@ export default function LoopEnvelope({
       <View style={styles.glassHighlight} pointerEvents="none" />
 
       <View style={styles.headerRow}>
-        <Text style={[styles.title, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>
-          loop envelope
-        </Text>
         <Text
           numberOfLines={1}
-          ellipsizeMode="tail"
-          style={[styles.meta, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-          {lockedLength ? "master locked · drag to place window" : "pinch or drag edges for loop length · drag to place"}
+          style={[styles.meta, { fontFamily: font.mono, color: colors.foreground }]}>
+          {`L${loop.layerIndex + 1}`}
           {headMs !== null && masterDuration ? ` · ${(headPos / 1000).toFixed(2)}s` : ""}
         </Text>
         {onFxChange && (
@@ -531,21 +527,21 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 14,
   },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  title: { fontSize: 9, flex: 0 },
-  meta: { fontSize: 10, flex: 1 },
+  title: { fontSize: 13, flex: 0 },
+  meta: { fontSize: 13, flex: 1 },
   fxBtn: {
-    width: 26, height: 26, borderRadius: 13,
+    width: 32, height: 32, borderRadius: 16,
     borderWidth: 1,
     alignItems: "center", justifyContent: "center",
   },
-  fxTxt: { fontSize: 8, letterSpacing: 0.5 },
+  fxTxt: { fontSize: 11, letterSpacing: 0.4 },
   miniBtn: {
-    width: 26, height: 26, borderRadius: 13,
+    width: 32, height: 32, borderRadius: 16,
     borderWidth: 1,
     alignItems: "center", justifyContent: "center",
   },
   done: {
-    width: 26, height: 26, borderRadius: 13,
+    width: 32, height: 32, borderRadius: 16,
     alignItems: "center", justifyContent: "center",
   },
   track: {
@@ -591,7 +587,7 @@ const styles = StyleSheet.create({
   },
   timeCell: { flex: 1, paddingVertical: 8, alignItems: "center", gap: 3 },
   trashCell: { paddingHorizontal: 14, paddingVertical: 8, alignItems: "center", justifyContent: "center", gap: 3 },
-  timeCap: { fontSize: 8 },
-  timeVal: { fontSize: 12 },
+  timeCap: { fontSize: 11 },
+  timeVal: { fontSize: 14 },
   timeDivider: { width: StyleSheet.hairlineWidth, marginVertical: 6 },
 });

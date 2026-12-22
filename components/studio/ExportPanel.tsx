@@ -30,6 +30,7 @@ import {
   type CompositeClip,
   type ExportedClip,
 } from "@/utils/export-clips";
+import { EXPORT_LOOP_REPEATS, type ExportLoopRepeat } from "@/utils/spaceImpulse";
 import type { Loop } from "@/context/LoopContext";
 import { useLoops } from "@/context/LoopContext";
 
@@ -49,7 +50,15 @@ function revokeClipUrls(clips: { uri: string }[]): void {
 export default function ExportPanel({ visible, loops, onClose }: ExportPanelProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { masterDuration, beatsPerLoop } = useLoops();
+  const { masterDuration, beatsPerLoop, setConfig } = useLoops();
+  const isVideoSet = setConfig?.videoEnabled !== false;
+  const hasActiveFx = loops.some(
+    (l) => !l.muted && l.fx && l.fx.preset !== "dry" && (l.fx.mix ?? 0.45) > 0
+  );
+
+  // Social Loop Multiplier (1x master phrase, 4x social phrase, 8x extended reel/short)
+  // Auto-defaults to 4x when a single master loop is shorter than 4 seconds so social uploads pass minimum duration!
+  const [loopRepeat, setLoopRepeat] = useState<ExportLoopRepeat>(1);
 
   const [running, setRunning] = useState(false);
   const [bundleRunning, setBundleRunning] = useState(false);
@@ -90,8 +99,9 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
       setCompositeError(null);
       setWavRunning(false);
       setWavError(null);
+      setLoopRepeat(masterDuration && masterDuration < 4000 ? 4 : 1);
     }
-  }, [visible]);
+  }, [visible, masterDuration]);
 
   // Release exported blob URLs when the sheet closes
   useEffect(() => {
@@ -109,6 +119,25 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
     }
   }, [visible]);
 
+  // Clear stale rendered composite/wav whenever the user changes the 1x / 4x / 8x loop multiplier
+  const handleSelectRepeat = useCallback((next: ExportLoopRepeat) => {
+    Haptics.selectionAsync();
+    setLoopRepeat((prev) => {
+      if (prev === next) return prev;
+      if (compositeRef.current?.uri.startsWith("blob:")) {
+        URL.revokeObjectURL(compositeRef.current.uri);
+      }
+      setComposite(null);
+      setCompositeError(null);
+      if (wavRef.current?.uri.startsWith("blob:")) {
+        URL.revokeObjectURL(wavRef.current.uri);
+      }
+      setWav(null);
+      setWavError(null);
+      return next;
+    });
+  }, []);
+
   // debug exposure for observation helper / Playwright export probing
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -116,9 +145,10 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
         composite,
         clips,
         wav,
+        loopRepeat,
       };
     }
-  }, [composite, clips, wav]);
+  }, [composite, clips, wav, loopRepeat]);
 
   const ordered = [...loops].sort((a, b) => a.layerIndex - b.layerIndex);
 
@@ -138,8 +168,8 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
       // deterministic composition manifest (deliberation 08 engine seam).
       const result =
         Platform.OS === "web"
-          ? await exportCompositeOnWeb(currentLoops, masterDuration)
-          : await exportCompositeOnNative(currentLoops, masterDuration);
+          ? await exportCompositeOnWeb(currentLoops, masterDuration, loopRepeat)
+          : await exportCompositeOnNative(currentLoops, masterDuration, loopRepeat);
       setComposite(result);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
@@ -148,7 +178,7 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
     } finally {
       setCompositeRunning(false);
     }
-  }, [compositeRunning, masterDuration]);
+  }, [compositeRunning, masterDuration, loopRepeat]);
 
   const handleWavExport = useCallback(async () => {
     const currentLoops = loopsRef.current;
@@ -164,8 +194,8 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
     try {
       const result =
         Platform.OS === "web"
-          ? await exportCompositionWavOnWeb(currentLoops, masterDuration)
-          : await exportCompositeOnNative(currentLoops, masterDuration);
+          ? await exportCompositionWavOnWeb(currentLoops, masterDuration, loopRepeat)
+          : await exportCompositeOnNative(currentLoops, masterDuration, loopRepeat);
       setWav(result);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
@@ -174,7 +204,7 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
     } finally {
       setWavRunning(false);
     }
-  }, [wavRunning, masterDuration]);
+  }, [wavRunning, masterDuration, loopRepeat]);
 
   // Dual-context delivery (deliberation 12): the share gesture hands off ONE
   // consumable file — the rendered composite when the engine produced one,
@@ -353,13 +383,10 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
               <Text
                 style={[
                   styles.title,
-                  { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide },
+                  { fontFamily: font.medium, color: colors.foreground },
                 ]}
               >
-                export clips
-              </Text>
-              <Text style={[styles.subtitle, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-                each layer&apos;s loop phrase · in layer order
+                export
               </Text>
             </View>
             <TouchableOpacity
@@ -372,15 +399,76 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
             </TouchableOpacity>
           </View>
 
-          {/* ── Composite: one video with all layers ── */}
-          {Platform.OS === "web" && (
+          {/* ── Social Loop Multiplier (1x / 4x / 8x) + FX Parity Indicator ── */}
+          {ordered.length > 0 && !!masterDuration && (
+            <View
+              style={[
+                styles.repeatCard,
+                { backgroundColor: colors.cardAlt, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.repeatTop}>
+                <View style={styles.repeatMeta}>
+                  <Text
+                    style={[
+                      styles.repeatLabel,
+                      { fontFamily: font.medium, color: colors.foreground },
+                    ]}
+                  >
+                    loops
+                  </Text>
+                  <Text style={[styles.repeatSub, { fontFamily: font.mono, color: colors.mutedForeground }]}>
+                    {loopRepeat}× · {fmt(masterDuration * loopRepeat)}{hasActiveFx ? " · fx" : ""}
+                  </Text>
+                </View>
+                <View style={styles.repeatPills}>
+                  {EXPORT_LOOP_REPEATS.map((rep) => {
+                    const active = loopRepeat === rep;
+                    return (
+                      <TouchableOpacity
+                        key={rep}
+                        onPress={() => handleSelectRepeat(rep)}
+                        disabled={compositeRunning || wavRunning}
+                        style={[
+                          styles.repeatPill,
+                          {
+                            backgroundColor: active ? colors.primary : "#10141a",
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={`Export ${rep}x loop repetitions`}
+                        testID={`export-repeat-${rep}x`}
+                      >
+                        <Text
+                          style={[
+                            styles.repeatPillTxt,
+                            {
+                              fontFamily: font.mono,
+                              color: active ? colors.primaryForeground : colors.foreground,
+                            },
+                          ]}
+                        >
+                          {rep}×
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          )}
+
+          {/* ── Composite: one video with all layers (Web + Native when video set) ── */}
+          {(Platform.OS === "web" ? isVideoSet : isVideoSet) && (
             <View style={[styles.compositeCard, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}>
               <View style={styles.compositeInfo}>
                 <Text style={[styles.compositeTitle, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
-                  video · all layers
+                  video · all layers ({loopRepeat}×)
                 </Text>
                 <Text style={[styles.compositeSub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-                  {loops.length} layer{loops.length !== 1 ? "s" : ""} composited · one master loop
+                  {loops.length} layer{loops.length !== 1 ? "s" : ""} composited · {fmt((masterDuration ?? 0) * loopRepeat)} reels / shorts ready
                 </Text>
                 {compositeError && (
                   <Text style={[styles.errText, { fontFamily: font.thin, color: colors.accent }]}>
@@ -395,9 +483,13 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
                   accessibilityRole="button"
                   accessibilityLabel={`Save ${composite.fileName}`}
                 >
-                  <Ionicons name="download-outline" size={15} color={colors.primaryForeground} />
+                  <Ionicons
+                    name={Platform.OS === "web" ? "download-outline" : "share-outline"}
+                    size={15}
+                    color={colors.primaryForeground}
+                  />
                   <Text style={[styles.compositeBtnTxt, { fontFamily: font.thin, color: colors.primaryForeground }]}>
-                    Save Video
+                    {Platform.OS === "web" ? "Save Video" : "Share Video"}
                   </Text>
                 </TouchableOpacity>
               ) : (
@@ -421,15 +513,15 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
             </View>
           )}
 
-          {/* ── Audio mix: one wav with all layers (web) ── */}
-          {Platform.OS === "web" && (
+          {/* ── Audio mix: one wav/m4a with all layers (Web + Native) ── */}
+          {(Platform.OS === "web" || !isVideoSet) && (
             <View style={[styles.compositeCard, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}>
               <View style={styles.compositeInfo}>
                 <Text style={[styles.compositeTitle, { fontFamily: font.thin, color: colors.foreground, letterSpacing: tracking.wide }]}>
-                  audio · all layers
+                  audio · all layers ({loopRepeat}×)
                 </Text>
                 <Text style={[styles.compositeSub, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-                  {loops.length} layer{loops.length !== 1 ? "s" : ""} mixed · lossless wav (mp3 next)
+                  {loops.length} layer{loops.length !== 1 ? "s" : ""} mixed · {fmt((masterDuration ?? 0) * loopRepeat)} · {Platform.OS === "web" ? "48kHz stereo wav (fx wrapped)" : "m4a mixdown"}
                 </Text>
                 {wavError && (
                   <Text style={[styles.errText, { fontFamily: font.thin, color: colors.accent }]}>
@@ -444,9 +536,13 @@ export default function ExportPanel({ visible, loops, onClose }: ExportPanelProp
                   accessibilityRole="button"
                   accessibilityLabel={`Save ${wav.fileName}`}
                 >
-                  <Ionicons name="download-outline" size={15} color={colors.primaryForeground} />
+                  <Ionicons
+                    name={Platform.OS === "web" ? "download-outline" : "share-outline"}
+                    size={15}
+                    color={colors.primaryForeground}
+                  />
                   <Text style={[styles.compositeBtnTxt, { fontFamily: font.thin, color: colors.primaryForeground }]}>
-                    Save Audio
+                    {Platform.OS === "web" ? "Save Audio" : "Share Audio"}
                   </Text>
                 </TouchableOpacity>
               ) : (
@@ -660,34 +756,74 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
   headerCenter: { flex: 1, gap: 3 },
-  title: { fontSize: 13 },
-  subtitle: { fontSize: 11 },
+  title: { fontSize: 18 },
+  subtitle: { fontSize: 13 },
   closeBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   statusRow: { paddingBottom: 8 },
-  statusText: { fontSize: 12 },
-  errText: { fontSize: 11, marginTop: 2 },
+  statusText: { fontSize: 14 },
+  errText: { fontSize: 13, marginTop: 2 },
+  repeatCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 10,
+  },
+  repeatTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  repeatMeta: {
+    flex: 1,
+    gap: 3,
+  },
+  repeatLabel: {
+    fontSize: 15,
+  },
+  repeatSub: {
+    fontSize: 13,
+  },
+  repeatPills: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  repeatPill: {
+    minWidth: 44,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  repeatPillTxt: {
+    fontSize: 14,
+  },
   compositeCard: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     marginBottom: 10,
     gap: 10,
   },
   compositeInfo: { flex: 1, gap: 3 },
-  compositeTitle: { fontSize: 12 },
-  compositeSub: { fontSize: 11 },
+  compositeTitle: { fontSize: 15 },
+  compositeSub: { fontSize: 13 },
   compositeBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
     borderRadius: 10,
   },
-  compositeBtnTxt: { fontSize: 12 },
+  compositeBtnTxt: { fontSize: 14 },
   list: { flexGrow: 0, marginTop: 4 },
   row: {
     flexDirection: "row",

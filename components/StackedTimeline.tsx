@@ -431,8 +431,8 @@ export default function StackedTimeline({
                 { backgroundColor: layerChipColor(focusedLoop.layerIndex) },
               ]}
             />
-            <Text style={[styles.focusTxt, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-              {`focused · layer ${focusedLoop.layerIndex + 1}${focusedLoop.layerIndex === 0 ? " (master)" : ""}`}
+            <Text style={[styles.focusTxt, { fontFamily: font.medium, color: colors.foreground }]}>
+              {`L${focusedLoop.layerIndex + 1}`}
             </Text>
           </View>
 
@@ -451,9 +451,9 @@ export default function StackedTimeline({
               accessibilityLabel={`Re-edit focused layer ${focusedLoop.layerIndex + 1}`}
               hitSlop={4}
             >
-              <Ionicons name="options-outline" size={12} color={colors.foreground} />
-              <Text style={[styles.footerBtnTxt, { fontFamily: font.thin, color: colors.foreground }]}>
-                section
+              <Ionicons name="options-outline" size={14} color={colors.foreground} />
+              <Text style={[styles.footerBtnTxt, { fontFamily: font.medium, color: colors.foreground }]}>
+                trim
               </Text>
             </TouchableOpacity>
 
@@ -474,10 +474,7 @@ export default function StackedTimeline({
               accessibilityLabel={`Delete focused layer ${focusedLoop.layerIndex + 1}`}
               hitSlop={6}
             >
-              <Ionicons name="trash-outline" size={13} color={ROT[5]} />
-              <Text style={[styles.trashTxt, { fontFamily: font.thin, color: ROT[5] }]}>
-                {`layer ${focusedLoop.layerIndex + 1}`}
-              </Text>
+              <Ionicons name="trash-outline" size={15} color={ROT[5]} />
             </TouchableOpacity>
           </View>
         </View>
@@ -532,23 +529,23 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   badge: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeNum: { fontSize: 10 },
+  badgeNum: { fontSize: 12 },
   smRow: { flexDirection: "row", gap: 3 },
   smBtn: {
-    width: 22,
-    height: 16,
+    width: 26,
+    height: 18,
     borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
-  smTxt: { fontSize: 8, letterSpacing: 0.5 },
+  smTxt: { fontSize: 11, letterSpacing: 0.4 },
   wave: {
     height: ROW_H,
     position: "relative",
@@ -579,8 +576,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   focusTxt: {
-    fontSize: 10,
-    letterSpacing: 0.5,
+    fontSize: 13,
+    letterSpacing: 0.4,
   },
   footerActions: {
     flexDirection: "row",
@@ -590,27 +587,27 @@ const styles = StyleSheet.create({
   footerBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    height: 24,
+    gap: 5,
+    paddingHorizontal: 10,
+    height: 28,
     borderRadius: 7,
     borderWidth: StyleSheet.hairlineWidth,
   },
   footerBtnTxt: {
-    fontSize: 9.5,
+    fontSize: 12,
     letterSpacing: 0.4,
   },
   trashBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    justifyContent: "center",
     paddingHorizontal: 10,
-    height: 24,
+    height: 28,
     borderRadius: 7,
     borderWidth: 1,
   },
   trashTxt: {
-    fontSize: 9.5,
+    fontSize: 12,
     letterSpacing: 0.4,
   },
 });

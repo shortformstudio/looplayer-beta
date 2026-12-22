@@ -30,15 +30,6 @@ export default function GhostEnvelope() {
   return (
     <View style={styles.wrap}>
       <View style={styles.glassHighlight} pointerEvents="none" />
-      <View style={styles.headerRow}>
-        <Text style={[styles.title, { fontFamily: font.thin, color: colors.mutedForeground, letterSpacing: tracking.wide }]}>
-          loop envelope
-        </Text>
-        <Text style={[styles.meta, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-          your loop lands here · halfway to the end
-        </Text>
-      </View>
-
       <View style={styles.track} pointerEvents="none">
         <View style={styles.barsRow}>
           {bars.map((h, i) => (
@@ -68,12 +59,6 @@ export default function GhostEnvelope() {
           ]}
         />
         <View style={[styles.head, { left: "50%" }]} />
-      </View>
-
-      <View style={styles.footerRow}>
-        <Text style={[styles.timeLabel, { fontFamily: font.thin, color: colors.mutedForeground }]}>
-          the envelope is the loop · drag it once sound exists
-        </Text>
       </View>
     </View>
   );
