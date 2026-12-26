@@ -6,7 +6,7 @@
   "scripts": {
     "start": "expo start --port 8086",
     "start:tunnel": "expo start --tunnel --port 8086",
-    "build": "expo export --platform web",
+    "build": "expo export --platform web && node scripts/fix-web-assets.mjs",
     "prebuild": "expo prebuild",
     "run:ios": "expo run:ios",
     "typecheck": "tsc -p tsconfig.json --noEmit",
