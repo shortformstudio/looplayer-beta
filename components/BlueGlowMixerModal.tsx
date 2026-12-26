@@ -269,7 +269,7 @@ export default function BlueGlowMixerModal({
         <FaceplateShell testID="blue-glow-mixer-modal" style={styles.shell}>
           {/* Header */}
           <View style={styles.hd}>
-            <Text style={styles.hdTitle}>MIXER</Text>
+            <Text style={styles.hdTitle}>mixer</Text>
             <TouchableOpacity
               testID="mixer-close"
               onPress={onClose}
@@ -436,10 +436,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   hdTitle: {
-    fontFamily: font.medium,
-    fontSize: 18,
-    letterSpacing: 3,
+    fontFamily: font.thin,
+    fontWeight: "200",
+    fontSize: 20,
+    letterSpacing: 2.2,
+    textTransform: "lowercase",
     color: BLUE,
+    textShadowColor: "rgba(111, 180, 206, 0.65)",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
   },
   hdTag: {
     alignSelf: "flex-start",

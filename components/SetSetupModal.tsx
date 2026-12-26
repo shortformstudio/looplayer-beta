@@ -71,7 +71,7 @@ export default function SetSetupModal({
         <FaceplateShell style={styles.card}>
           {/* Minimal Header */}
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>NEW SET</Text>
+            <Text style={styles.headerTitle}>new set</Text>
             <TouchableOpacity
               testID="setup-cancel"
               onPress={onCancel}
