@@ -36,10 +36,16 @@ const VOICE_LEAD_SEC = 0.018;
 
 interface Voice {
   src: AudioBufferSourceNode;
+  uri: string;
   loopLen: number;
   spec: string;
   /** Master epoch mod loopLen that this voice is currently locked to */
   epochModMs: number;
+  /** Physical AudioContext clock + buffer loop geometry for live in-place retiming */
+  startedAtAudioSec: number;
+  startOffsetSec: number;
+  loopStartSec: number;
+  loopEndSec: number;
 }
 
 /** One shared read of the master timeline. */
@@ -165,14 +171,63 @@ export function syncWebMix(req: WebMixRequest): void {
   const timelineNow = req.getTimeline();
   const currentEpochMod = timelineNow ? normalizePhase(timelineNow.epochMs, md) : 0;
 
-  // Split the stack into voices that keep running untouched and voices that
-  // must start (new layer added, layer trim changed, or master epoch jumped).
-  // Crucial concurrency guarantee: adding Layer N NEVER stops Layers 1..N-1
-  // when the master groove epoch is continuous!
-  const toStart: Loop[] = [];
+  const startVoiceNow = (
+    loop: Loop,
+    buffer: AudioBuffer,
+    timeline: TimelineSample | null,
+    audioNowSec: number,
+    phaseMs: number
+  ) => {
+    const loopLen = loop.endTrim - loop.startTrim;
+    const startSec = Math.max(0, loop.startTrim / 1000);
+    const endSec = Math.min(buffer.duration, loop.endTrim / 1000);
+    if (endSec <= startSec) return;
+
+    const plan = planVoiceStart(audioNowSec, {
+      phaseMs,
+      leadSec: VOICE_LEAD_SEC,
+      startTrimMs: loop.startTrim,
+      loopLenMs: loopLen,
+    });
+    const offsetSec = Math.min(
+      plan.offsetSec,
+      Math.max(startSec, buffer.duration - 0.05)
+    );
+
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.playbackRate.value = 1;
+      src.loopStart = startSec;
+      src.loopEnd = endSec;
+      setMixVoice(loop.id, src);
+      src.start(plan.startAtSec, offsetSec);
+      voices.set(loop.id, {
+        src,
+        uri: loop.fullRecordingUri || loop.videoUri,
+        loopLen,
+        spec: layerSpecOf(loop),
+        epochModMs: timeline ? normalizePhase(timeline.epochMs, md) : 0,
+        startedAtAudioSec: plan.startAtSec,
+        startOffsetSec: offsetSec,
+        loopStartSec: startSec,
+        loopEndSec: endSec,
+      });
+    } catch {
+      /* voice failed — layer stays silent until next structural sync */
+    }
+  };
+
+  // Split the stack into voices that keep running untouched (or update loop
+  // bounds LIVE in-place without restarting!) and voices that must start.
+  const toStartSync: Array<{ loop: Loop; buffer: AudioBuffer }> = [];
+  const toStartAsync: Loop[] = [];
+
   for (const loop of req.loops) {
     const loopLen = loop.endTrim - loop.startTrim;
     if (loopLen <= 0) continue;
+    const uri = loop.fullRecordingUri || loop.videoUri;
     const lSpec = layerSpecOf(loop);
     const current = voices.get(loop.id);
     if (current) {
@@ -181,16 +236,75 @@ export function syncWebMix(req: WebMixRequest): void {
       if (current.loopLen === loopLen && current.spec === lSpec && epochDiff <= 6) {
         continue;
       }
+      // Live in-place trim adaptation: if the same AudioBuffer is already
+      // playing and its physical playhead is still inside the new [start, end]
+      // selection, update `loopStart`/`loopEnd` directly on the live node —
+      // zero restart, zero silence while dragging handles!
+      const cachedBuf = buffers.get(uri);
+      if (current.uri === uri && cachedBuf) {
+        const newStartSec = Math.max(0, loop.startTrim / 1000);
+        const newEndSec = Math.min(cachedBuf.duration, loop.endTrim / 1000);
+        const audioNow = ctx.currentTime;
+        const oldLen = Math.max(0.001, current.loopEndSec - current.loopStartSec);
+        const elapsed = Math.max(0, audioNow - current.startedAtAudioSec);
+        const rel =
+          (((current.startOffsetSec - current.loopStartSec + elapsed) % oldLen) + oldLen) %
+          oldLen;
+        const physSec = current.loopStartSec + rel;
+        if (newEndSec > newStartSec && physSec >= newStartSec && physSec < newEndSec - 0.025) {
+          try {
+            current.src.loopStart = newStartSec;
+            current.src.loopEnd = newEndSec;
+            current.startedAtAudioSec = audioNow;
+            current.startOffsetSec = physSec;
+            current.loopStartSec = newStartSec;
+            current.loopEndSec = newEndSec;
+            current.loopLen = loopLen;
+            current.spec = lSpec;
+            current.epochModMs = currentEpochMod;
+            continue;
+          } catch {
+            /* fall through to clean restart */
+          }
+        }
+      }
       stopVoice(loop.id);
     }
-    toStart.push(loop);
+    const hit = buffers.get(uri);
+    if (hit) {
+      toStartSync.push({ loop, buffer: hit });
+    } else {
+      toStartAsync.push(loop);
+    }
   }
-  if (toStart.length === 0) return;
+
+  // Synchronous path for pre-primed / cached takes — starts on the very next
+  // audio quantum (~18ms) with zero async decode delay or drag-storm cancel.
+  if (toStartSync.length > 0 && toStartAsync.length === 0) {
+    const timeline = req.getTimeline();
+    const audioNowSec = ctx.currentTime;
+    const phaseMs = timeline
+      ? phaseAt(
+          {
+            epochMs: timeline.epochMs,
+            masterDurationMs: timeline.masterDurationMs || md,
+          },
+          timeline.nowMs
+        )
+      : 0;
+    for (const { loop, buffer } of toStartSync) {
+      startVoiceNow(loop, buffer, timeline, audioNowSec, phaseMs);
+    }
+    return;
+  }
+
+  const allToStart = [...toStartSync.map((x) => x.loop), ...toStartAsync];
+  if (allToStart.length === 0) return;
 
   void (async () => {
     // 1. decode phase — no clock is read while this runs.
     const decoded: Array<{ loop: Loop; buffer: AudioBuffer }> = [];
-    for (const loop of toStart) {
+    for (const loop of allToStart) {
       if (token !== syncToken) return;
       const uri = loop.fullRecordingUri || loop.videoUri;
       // Decode the FULL take, loop the phrase window inside it.
@@ -220,41 +334,7 @@ export function syncWebMix(req: WebMixRequest): void {
       : 0;
 
     for (const { loop, buffer } of decoded) {
-      const loopLen = loop.endTrim - loop.startTrim;
-      const startSec = Math.max(0, loop.startTrim / 1000);
-      const endSec = Math.min(buffer.duration, loop.endTrim / 1000);
-      if (endSec <= startSec) continue;
-
-      const plan = planVoiceStart(audioNowSec, {
-        phaseMs,
-        leadSec: VOICE_LEAD_SEC,
-        startTrimMs: loop.startTrim,
-        loopLenMs: loopLen,
-      });
-      // Keep the offset inside the decoded buffer.
-      const offsetSec = Math.min(
-        plan.offsetSec,
-        Math.max(startSec, buffer.duration - 0.05)
-      );
-
-      try {
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        src.loop = true;
-        src.playbackRate.value = 1;
-        src.loopStart = startSec;
-        src.loopEnd = endSec;
-        setMixVoice(loop.id, src);
-        src.start(plan.startAtSec, offsetSec);
-        voices.set(loop.id, {
-          src,
-          loopLen,
-          spec: layerSpecOf(loop),
-          epochModMs: timeline ? normalizePhase(timeline.epochMs, md) : 0,
-        });
-      } catch {
-        /* voice failed — layer stays silent until next structural sync */
-      }
+      startVoiceNow(loop, buffer, timeline, audioNowSec, phaseMs);
     }
   })();
 }

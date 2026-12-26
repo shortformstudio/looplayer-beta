@@ -69,9 +69,9 @@ export default function TrimEditor({
   // Auto-plays on mount — the take starts looping its frame the moment
   // recording stops; the trim handles reshape it live.
   const [isPlaying, setIsPlaying] = useState(true);
-  // Place the selector at the end of the loop, extending a quarter back.
+  // Default trim spans the entire recorded take; user trims in from either edge.
   const initialEndRatio = 1;
-  const initialStartRatio = Math.max(0, 0.75);
+  const initialStartRatio = 0;
   const [startRatio, setStartRatio] = useState(initialStartRatio);
   const [endRatio, setEndRatio] = useState(initialEndRatio);
   const startRef = useRef(initialStartRatio);

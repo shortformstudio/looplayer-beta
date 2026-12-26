@@ -39,6 +39,8 @@ import SlotsSheet from "@/components/SlotsSheet";
 import SaveSheet from "@/components/SaveSheet";
 import BeatsSheet from "@/components/BeatsSheet";
 import GhostEnvelope from "@/components/GhostEnvelope";
+import RecordingWaveformTrack from "@/components/RecordingWaveformTrack";
+import { ensureGraph } from "@/utils/webAudioGraph";
 import WaterBackground from "@/components/WaterBackground";
 import MonitorCompact from "@/components/MonitorCompact";
 import MonitorSheet, { type MonitorRoute } from "@/components/MonitorSheet";
@@ -373,6 +375,7 @@ export default function CameraScreen() {
 
   const handleRecordPress = async () => {
     if (phase === "recording") {
+      if (Platform.OS === "web") ensureGraph();
       stopFlag.current = true;
       stopRecording();
     } else if (phase === "armed") {
@@ -751,6 +754,14 @@ export default function CameraScreen() {
           />
         )}
 
+        {/* Live recording waveform — fills left→right, then locks cutting edge at center */}
+        {isRecording && (
+          <RecordingWaveformTrack
+            active={isRecording}
+            layerNumber={loops.length + 1}
+          />
+        )}
+
         {/* Ghost envelope — the first-take invitation (deliberation 18): the
             loop's visual language, rendered before any sound exists. */}
         {loops.length === 0 && !isRecording && !isArmed && (
@@ -772,7 +783,7 @@ export default function CameraScreen() {
           <LoopEnvelope
             loop={envelopeLoop}
             masterDuration={masterDuration}
-            lockedLength={envelopeLoop.layerIndex !== 0 || isMasterLocked}
+            lockedLength={envelopeLoop.layerIndex !== 0 || (isMasterLocked && loops.length > 1)}
             beatsPerLoop={beatsPerLoop}
             onBracketChange={(s, e) => {
               if (envelopeLoop.layerIndex === 0) {

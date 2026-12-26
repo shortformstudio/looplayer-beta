@@ -39,26 +39,26 @@ export default function GhostEnvelope() {
                 styles.bar,
                 {
                   height: `${Math.round(h * 100)}%`,
-                  backgroundColor: i >= GHOST_BARS / 2 ? colors.primary : colors.muted,
-                  opacity: i >= GHOST_BARS / 2 ? 0.35 : 0.18,
+                  backgroundColor: colors.primary,
+                  opacity: 0.28,
                 },
               ]}
             />
           ))}
         </View>
-        {/* ghost bracket in the second half */}
+        {/* ghost bracket spans the full track */}
         <View
           style={[
             styles.bracket,
             {
-              left: "50%",
+              left: 2,
               right: 2,
               borderColor: colors.primary,
               backgroundColor: `${colors.primary}10`,
             },
           ]}
         />
-        <View style={[styles.head, { left: "50%" }]} />
+        <View style={[styles.head, { left: 2 }]} />
       </View>
     </View>
   );

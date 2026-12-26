@@ -237,7 +237,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     videoEnabled: false,
     workflowMode: "guided",
     targetBpm: null,
-    snapFirstTransient: true,
+    snapFirstTransient: false,
   });
   const setConfigRef = useRef<SetConfig>(setConfig);
   setConfigRef.current = setConfig;
@@ -502,17 +502,39 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       setMasterDuration(result.state.masterDuration);
       setIsMasterLocked(result.state.isMasterLocked);
       isMasterLockedRef.current = result.state.isMasterLocked;
-      // Live retime continuity: when the master length changes mid-playback
-      // (root envelope drag), re-anchor the epoch so the playhead keeps its
-      // RELATIVE position instead of jumping to a new phase of the loop.
+      // Live retime continuity: when the root loop's trim window changes
+      // mid-playback (envelope drag), preserve the exact PHYSICAL audio moment
+      // inside the recording so playback keeps gliding smoothly without jumping
+      // or restarting from 0. Only wrap when a handle crosses past the playhead.
       const prevMd = masterDurationRef.current;
       const nextMd = result.state.masterDuration;
-      if (prevMd && nextMd && prevMd !== nextMd) {
+      const prevRoot = prev.loops.find((l) => l.layerIndex === 0) ?? null;
+      const nextRoot = result.state.loops.find((l) => l.layerIndex === 0) ?? null;
+      const rootTrimChanged =
+        intent.type === "RESIZE_BRACKET" &&
+        prevRoot &&
+        nextRoot &&
+        (prevRoot.startTrim !== nextRoot.startTrim || prevRoot.endTrim !== nextRoot.endTrim);
+
+      if (rootTrimChanged && prevMd && nextMd && prevRoot && nextRoot) {
         const pos = clock.getPlaybackPosition();
         if (pos !== null) {
-          const frac = prevMd > 0 ? pos / prevMd : 0;
-          clock.setEpoch(nowMs() - frac * nextMd);
-          clock.setPausedOffset(frac * nextMd);
+          const absMs = prevRoot.startTrim + pos;
+          let nextPos: number;
+          if (absMs >= nextRoot.startTrim && absMs < nextRoot.endTrim) {
+            nextPos = absMs - nextRoot.startTrim;
+          } else {
+            nextPos = ((absMs - nextRoot.startTrim) % nextMd + nextMd) % nextMd;
+          }
+          clock.setEpoch(nowMs() - nextPos);
+          clock.setPausedOffset(nextPos);
+        }
+      } else if (prevMd && nextMd && prevMd !== nextMd) {
+        const pos = clock.getPlaybackPosition();
+        if (pos !== null) {
+          const preserved = pos < nextMd ? pos : pos % nextMd;
+          clock.setEpoch(nowMs() - preserved);
+          clock.setPausedOffset(preserved);
         }
       }
       masterDurationRef.current = result.state.masterDuration;
