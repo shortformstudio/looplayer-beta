@@ -60,6 +60,8 @@ interface LoopContextType {
   nudgePendingBracket: (dir: -1 | 1) => void;
   setPendingBracket: (ms: number) => void;
   removeLoop: (id: string) => void;
+  rerecordLayer: (id: string) => boolean;
+  rerecordSlotIndex: number | null;
   moveLoop: (id: string, direction: -1 | 1) => void;
   duplicateLoop: (id: string) => void;
   toggleGlobalPlayback: () => void;

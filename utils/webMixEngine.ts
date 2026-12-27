@@ -179,19 +179,27 @@ export function syncWebMix(req: WebMixRequest): void {
     phaseMs: number
   ) => {
     const loopLen = loop.endTrim - loop.startTrim;
-    const startSec = Math.max(0, loop.startTrim / 1000);
-    const endSec = Math.min(buffer.duration, loop.endTrim / 1000);
+    if (loopLen <= 0 || buffer.duration <= 0) return;
+    // Clamp strictly inside [0, buffer.duration] so a tiny rounding/codec delta
+    // can NEVER make `endSec <= startSec` and silently drop Layer 2..5.
+    const startSec = Math.max(0, Math.min(loop.startTrim / 1000, Math.max(0, buffer.duration - 0.05)));
+    const endSec = Math.min(buffer.duration, Math.max(startSec + 0.05, loop.endTrim / 1000));
     if (endSec <= startSec) return;
+    const effLoopLenMs = (endSec - startSec) * 1000;
+
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
 
     const plan = planVoiceStart(audioNowSec, {
       phaseMs,
       leadSec: VOICE_LEAD_SEC,
-      startTrimMs: loop.startTrim,
-      loopLenMs: loopLen,
+      startTrimMs: startSec * 1000,
+      loopLenMs: effLoopLenMs,
     });
-    const offsetSec = Math.min(
-      plan.offsetSec,
-      Math.max(startSec, buffer.duration - 0.05)
+    const offsetSec = Math.max(
+      startSec,
+      Math.min(plan.offsetSec, Math.max(startSec, endSec - 0.01))
     );
 
     try {
@@ -388,10 +396,31 @@ export function mixPhaseMs(
   );
 }
 
-if (typeof window !== "undefined" && (globalThis as { __DEV__?: boolean }).__DEV__) {
-  (window as unknown as { __looplayerClock?: unknown }).__looplayerClock = {
-    planMixStarts,
-    mixPhaseMs,
-    voiceLeadSec: VOICE_LEAD_SEC,
+/** Read-only diagnostic snapshot of active mix voices (used by E2E verification). */
+export function getMixSnapshot(): {
+  voiceIds: string[];
+  voiceCount: number;
+  bufferCount: number;
+  contextState: string;
+} {
+  const ctx = ensureGraph();
+  return {
+    voiceIds: Array.from(voices.keys()),
+    voiceCount: voices.size,
+    bufferCount: buffers.size,
+    contextState: ctx?.state ?? "none",
   };
+}
+
+if (typeof window !== "undefined") {
+  (window as unknown as { __looplayerMix?: unknown }).__looplayerMix = {
+    getSnapshot: getMixSnapshot,
+  };
+  if ((globalThis as { __DEV__?: boolean }).__DEV__) {
+    (window as unknown as { __looplayerClock?: unknown }).__looplayerClock = {
+      planMixStarts,
+      mixPhaseMs,
+      voiceLeadSec: VOICE_LEAD_SEC,
+    };
+  }
 }

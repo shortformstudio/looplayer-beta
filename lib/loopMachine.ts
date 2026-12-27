@@ -49,6 +49,7 @@ export type LoopIntent =
   | { type: "FINALIZE" }
   | { type: "CLEAR_ALL" }
   | { type: "REMOVE_LOOP"; id: string }
+  | { type: "RERECORD_LAYER"; id: string }
   | { type: "MOVE_LOOP"; id: string; direction: -1 | 1 }
   | { type: "DUPLICATE_LOOP"; id: string }
   | { type: "TOGGLE_PLAYBACK" }
@@ -72,6 +73,10 @@ export interface MachineState {
   isMasterLocked: boolean;
   editingLoop: Loop | null;
   recordingDuration: number;
+  /** Target slot index when rerecording a layer in-place (preserves all other layers). */
+  rerecordSlotIndex?: number | null;
+  /** Previous take held during rerecord so cancel/abort restores it cleanly. */
+  rerecordBackupLoop?: Loop | null;
 }
 
 // ── Reduction result ─────────────────────────────────────────────────────
@@ -247,8 +252,20 @@ export function reduceLoopIntent(
       if (s.phase !== "armed") {
         return { state: prev, effects: [] };
       }
-      s.phase = s.loops.length > 0 ? "playing" : "idle";
       effects.push({ type: "CLEAR_DISARM_TIMER" });
+      if (s.rerecordBackupLoop) {
+        const insertIdx = Math.max(0, Math.min(s.rerecordSlotIndex ?? s.loops.length, s.loops.length));
+        const restored = [...s.loops];
+        restored.splice(insertIdx, 0, s.rerecordBackupLoop);
+        s.loops = restored.map((l, i) => ({ ...l, layerIndex: i }));
+        s.rerecordSlotIndex = null;
+        s.rerecordBackupLoop = null;
+        s.phase = "playing";
+        s.transport = "running";
+        effects.push({ type: "SAVE_LOOPS", loops: s.loops });
+        return { state: s, effects };
+      }
+      s.phase = s.loops.length > 0 ? "playing" : "idle";
       if (s.loops.length === 0) {
         // Disarming a Layer 1 pre-roll count-in parks back to blank idle
         s.masterDuration = null;
@@ -299,8 +316,20 @@ export function reduceLoopIntent(
         return { state: prev, effects: [] };
       }
       s.recordingDuration = 0;
-      s.phase = s.loops.length > 0 ? "playing" : "idle";
       effects.push({ type: "CLEAR_DISARM_TIMER" });
+      if (s.rerecordBackupLoop) {
+        const insertIdx = Math.max(0, Math.min(s.rerecordSlotIndex ?? s.loops.length, s.loops.length));
+        const restored = [...s.loops];
+        restored.splice(insertIdx, 0, s.rerecordBackupLoop);
+        s.loops = restored.map((l, i) => ({ ...l, layerIndex: i }));
+        s.rerecordSlotIndex = null;
+        s.rerecordBackupLoop = null;
+        s.phase = "playing";
+        s.transport = "running";
+        effects.push({ type: "SAVE_LOOPS", loops: s.loops });
+        return { state: s, effects };
+      }
+      s.phase = s.loops.length > 0 ? "playing" : "idle";
       return { state: s, effects };
     }
 
@@ -408,18 +437,47 @@ export function reduceLoopIntent(
       }
       if (intent.durationMs <= 0) {
         effects.push({ type: "REVOKE_BLOB", uri: intent.uri });
+        if (s.rerecordBackupLoop) {
+          const insertIdx = Math.max(0, Math.min(s.rerecordSlotIndex ?? s.loops.length, s.loops.length));
+          const restored = [...s.loops];
+          restored.splice(insertIdx, 0, s.rerecordBackupLoop);
+          s.loops = restored.map((l, i) => ({ ...l, layerIndex: i }));
+          s.rerecordSlotIndex = null;
+          s.rerecordBackupLoop = null;
+          effects.push({ type: "SAVE_LOOPS", loops: s.loops });
+        }
         s.phase = s.loops.length > 0 ? "playing" : "idle";
         return { state: s, effects };
       }
-      const loop = makeLoop(pending, start, end, s.loops.length);
-      s.loops = [...s.loops, loop];
+      const isRerecord = s.rerecordSlotIndex !== null && s.rerecordSlotIndex !== undefined;
+      if (isRerecord) {
+        const insertIdx = Math.max(0, Math.min(s.rerecordSlotIndex!, s.loops.length));
+        const loop = makeLoop(pending, start, end, insertIdx);
+        const nextLoops = [...s.loops];
+        nextLoops.splice(insertIdx, 0, loop);
+        s.loops = nextLoops.map((l, i) => ({ ...l, layerIndex: i }));
+        if (s.rerecordBackupLoop) {
+          effects.push({ type: "REVOKE_BLOB", uri: s.rerecordBackupLoop.videoUri });
+          if (
+            s.rerecordBackupLoop.fullRecordingUri &&
+            s.rerecordBackupLoop.fullRecordingUri !== s.rerecordBackupLoop.videoUri
+          ) {
+            effects.push({ type: "REVOKE_BLOB", uri: s.rerecordBackupLoop.fullRecordingUri });
+          }
+        }
+        s.rerecordSlotIndex = null;
+        s.rerecordBackupLoop = null;
+      } else {
+        const loop = makeLoop(pending, start, end, s.loops.length);
+        s.loops = [...s.loops, loop];
+      }
       s.pendingLoop = null;
       s.phase = "playing";
       s.transport = "running";
       effects.push({ type: "SAVE_LOOPS", loops: s.loops });
       // Continuous-groove commit: when the clock is already rolling during a
-      // guided overdub, keep the running master epoch unbroken so existing
-      // layers never stutter or rewind mid-bar when the new layer joins.
+      // guided overdub or rerecord, keep the running master epoch unbroken so
+      // existing layers (both earlier and subsequent) never skip a single beat.
       effects.push({
         type: "START_CLOCK",
         fromPositionMs: 0,
@@ -666,9 +724,74 @@ export function reduceLoopIntent(
           isMasterLocked: false,
           editingLoop: null,
           recordingDuration: 0,
+          rerecordSlotIndex: null,
+          rerecordBackupLoop: null,
         },
         effects,
       };
+    }
+
+    // ── RERECORD_LAYER ───────────────────────────────────────────────
+    // Redo a layer in-place with ZERO skipped beats.
+    // • When other layers exist (Layers 2..5 or Layer 1 under Layers 2..N):
+    //   pull ONLY the target layer out into `rerecordBackupLoop`, keep every
+    //   other layer (earlier AND subsequent) playing uninterrupted on the exact
+    //   same master clock epoch, and arm for the next downbeat! Works even at
+    //   MAX_LOOPS = 5 because the target slot is vacated atomically.
+    // • When Layer 1 is the sole layer: reset to idle so the performer records
+    //   a fresh free-length Layer 1 immediately.
+    case "RERECORD_LAYER": {
+      if (s.phase !== "playing" && s.phase !== "finalized") {
+        return { state: prev, rejected: "Can't rerecord right now", effects: [] };
+      }
+      const targetIdx = s.loops.findIndex((l) => l.id === intent.id);
+      if (targetIdx < 0) {
+        return { state: prev, rejected: "Layer not found", effects: [] };
+      }
+      const target = s.loops[targetIdx];
+      s.editingLoop = null;
+      s.pendingLoop = null;
+
+      if (s.loops.length === 1 && target.layerIndex === 0) {
+        effects.push({ type: "REVOKE_BLOB", uri: target.videoUri });
+        if (target.fullRecordingUri && target.fullRecordingUri !== target.videoUri) {
+          effects.push({ type: "REVOKE_BLOB", uri: target.fullRecordingUri });
+        }
+        effects.push({ type: "STOP_CLOCK" });
+        effects.push({ type: "CLEAR_MASTER" });
+        effects.push({ type: "SAVE_LOOPS", loops: [] });
+        return {
+          state: {
+            phase: "idle",
+            transport: "paused",
+            loops: [],
+            pendingLoop: null,
+            masterDuration: null,
+            isMasterLocked: false,
+            editingLoop: null,
+            recordingDuration: 0,
+            rerecordSlotIndex: null,
+            rerecordBackupLoop: null,
+          },
+          effects,
+        };
+      }
+
+      // Preserve surviving layers' identities & indices visually while armed/recording
+      // so earlier AND subsequent layers keep grooving without a single glitch.
+      s.loops = s.loops.filter((l) => l.id !== intent.id);
+      s.rerecordSlotIndex = targetIdx;
+      s.rerecordBackupLoop = target;
+      s.isMasterLocked = true;
+      s.phase = "armed";
+      s.transport = "running";
+      effects.push({ type: "SAVE_LOOPS", loops: s.loops });
+      effects.push({ type: "SET_DISARM_TIMER", ms: DISARM_TIMEOUT_MS });
+      if (!clockRunning) {
+        effects.push({ type: "START_CLOCK", fromPositionMs: 0, keepRunningEpoch: false });
+      }
+      effects.push({ type: "HAPTIC_WARNING" });
+      return { state: s, effects };
     }
 
     // ── REMOVE_LOOP ──────────────────────────────────────────────────
@@ -808,6 +931,8 @@ export function reduceLoopIntent(
       s.isMasterLocked = intent.isMasterLocked;
       s.pendingLoop = null;
       s.editingLoop = null;
+      s.rerecordSlotIndex = null;
+      s.rerecordBackupLoop = null;
       s.phase = s.loops.length === 0 ? "idle" : intent.phase === "finalized" ? "playing" : intent.phase;
       if (s.loops.length === 0 || !s.masterDuration) {
         s.transport = "paused";

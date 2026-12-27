@@ -98,6 +98,8 @@ interface LoopStateContextType {
   nudgePendingBracket: (dir: -1 | 1) => void;
   setPendingBracket: (ms: number) => void;
   removeLoop: (id: string) => void;
+  rerecordLayer: (id: string) => boolean;
+  rerecordSlotIndex: number | null;
   moveLoop: (id: string, direction: -1 | 1) => void;
   duplicateLoop: (id: string) => void;
   toggleGlobalPlayback: () => void;
@@ -230,6 +232,9 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
   const [isMasterLocked, setIsMasterLocked] = useState(false);
   const isMasterLockedRef = useRef(false);
   const [editingLoop, setEditingLoop] = useState<Loop | null>(null);
+  const [rerecordSlotIndex, setRerecordSlotIndex] = useState<number | null>(null);
+  const rerecordSlotIndexRef = useRef<number | null>(null);
+  const rerecordBackupLoopRef = useRef<Loop | null>(null);
   const [soloedId, setSoloedId] = useState<string | null>(null);
   const [monitorOn, setMonitorOnState] = useState(false);
   const [metronomeOn, setMetronomeOnState] = useState(true);
@@ -468,6 +473,8 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     isMasterLocked: isMasterLockedRef.current,
     editingLoop: editingLoopRef.current,
     recordingDuration: 0,
+    rerecordSlotIndex: rerecordSlotIndexRef.current,
+    rerecordBackupLoop: rerecordBackupLoopRef.current,
   }), [clock]);
 
   const dispatchRef = useRef<(intent: LoopIntent) => boolean>(() => false);
@@ -541,6 +548,10 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       clock.setMasterDuration(result.state.masterDuration);
 
       setEditingLoop(result.state.editingLoop);
+      const nextRerecordSlot = result.state.rerecordSlotIndex ?? null;
+      rerecordSlotIndexRef.current = nextRerecordSlot;
+      setRerecordSlotIndex(nextRerecordSlot);
+      rerecordBackupLoopRef.current = result.state.rerecordBackupLoop ?? null;
       setRecordingDuration(result.state.recordingDuration);
       setIsGlobalPlaying(result.state.transport === "running");
 
@@ -1157,6 +1168,15 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
     [dispatch, soloedId, pushUndoSnapshot]
   );
 
+  const rerecordLayer = useCallback(
+    (id: string): boolean => {
+      const ok = dispatch({ type: "RERECORD_LAYER", id });
+      if (ok && soloedId === id) setSoloedId(null);
+      return ok;
+    },
+    [dispatch, soloedId]
+  );
+
   const undoLastAction = useCallback(() => {
     const snap = undoSnapshotRef.current;
     if (!snap) return;
@@ -1302,6 +1322,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
         pendingBracketMs,
         pendingDetail: pendingLoop ? { duration: pendingLoop.duration, waveform: pendingLoop.waveformData?.length ?? 0, uri: pendingLoop.uri } : null,
         editingLoop: !!editingLoop,
+        rerecordSlotIndex,
         lastRejected,
         setConfig,
         latencyOffsetMs,
@@ -1321,7 +1342,7 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
         },
       };
     }
-  }, [phase, loops, masterDuration, isMasterLocked, beatsPerLoop, monitorOn, metronomeOn, soloedId, clock, isGlobalPlaying, pendingLoop, pendingBracketMs, editingLoop, lastRejected, setConfig, latencyOffsetMs, lastLatencyCheck, isCheckingLatency, setLatencyOffsetMs, runLatencyCheck, undoSnapshot, undoLastAction, savedSessions.length, resizeBracket]);
+  }, [phase, loops, masterDuration, isMasterLocked, beatsPerLoop, monitorOn, metronomeOn, soloedId, clock, isGlobalPlaying, pendingLoop, pendingBracketMs, editingLoop, rerecordSlotIndex, lastRejected, setConfig, latencyOffsetMs, lastLatencyCheck, isCheckingLatency, setLatencyOffsetMs, runLatencyCheck, undoSnapshot, undoLastAction, savedSessions.length, resizeBracket]);
 
   const value = React.useMemo(
     () => ({
@@ -1370,6 +1391,8 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       nudgePendingBracket,
       setPendingBracket,
       removeLoop,
+      rerecordLayer,
+      rerecordSlotIndex,
       toggleGlobalPlayback,
       clearAll,
       startEditLoop,
@@ -1435,6 +1458,8 @@ export function LoopStateProvider({ children }: { children: React.ReactNode }) {
       nudgePendingBracket,
       setPendingBracket,
       removeLoop,
+      rerecordLayer,
+      rerecordSlotIndex,
       toggleGlobalPlayback,
       clearAll,
       startEditLoop,

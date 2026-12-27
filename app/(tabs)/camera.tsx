@@ -123,7 +123,7 @@ export default function CameraScreen() {
     canUndo, undoLabel, undoLastAction,
     startRecording, stampCaptureStart, stopAndMeasure, abortRecording, onRecordingCompleteWithRaw,
     confirmLoop, confirmBracket, resizeBracket,
-    discardPending, removeLoop, toggleGlobalPlayback,
+    discardPending, removeLoop, rerecordLayer, rerecordSlotIndex, toggleGlobalPlayback,
     clearAll, maxLoops, startEditLoop, confirmEditBracket,
     cancelEditLoop, armRecording, disarmRecording,
     finalizeProject, saveCurrentToSessions, updateLoopTrack,
@@ -249,15 +249,17 @@ export default function CameraScreen() {
   // re-kickoffs together from the restarted master epoch (restart-together).
   const [takeNonce, setTakeNonce] = useState(0);
   const prevLoopsLen = useRef(0);
+  const prevLoopIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (soloedId !== null) setSoloedId(null);
   }, [soloedId, setSoloedId]);
   useEffect(() => {
-    if (loops.length > prevLoopsLen.current && loops.length > 0) {
-      const newestId = loops[loops.length - 1].id;
-      setFocusedLoopId(newestId);
+    const prevIds = prevLoopIdsRef.current;
+    const addedLoop = loops.find((l) => !prevIds.has(l.id)) ?? null;
+    if (addedLoop) {
+      setFocusedLoopId(addedLoop.id);
       if (!isFreeplay) {
-        setEnvelopeLoopId(newestId);
+        setEnvelopeLoopId(addedLoop.id);
       } else {
         setEnvelopeLoopId(null);
       }
@@ -273,6 +275,7 @@ export default function CameraScreen() {
       }
     }
     prevLoopsLen.current = loops.length;
+    prevLoopIdsRef.current = new Set(loops.map((l) => l.id));
   }, [loops, isFreeplay, focusedLoopId, envelopeLoopId]);
   const envelopeLoop = envelopeLoopId ? loops.find((l) => l.id === envelopeLoopId) ?? null : null;
 
@@ -328,6 +331,21 @@ export default function CameraScreen() {
     stopRecording,
     stopFlag,
   });
+
+  // Rerecord a layer in-place without skipping a beat on the other layers.
+  const handleRerecordLoop = useCallback(
+    async (id: string) => {
+      if (Platform.OS === "web") ensureGraph();
+      const wasSoleRoot = loops.length === 1 && loops[0]?.id === id;
+      setEnvelopeLoopId(null);
+      const ok = rerecordLayer(id);
+      if (!ok) return;
+      if (wasSoleRoot) {
+        await beginRecording();
+      }
+    },
+    [loops, rerecordLayer, beginRecording]
+  );
 
   // Arm the next take — quantized overdub. Closing the envelope first keeps
   // the transport area clean while the take is being cut.
@@ -721,6 +739,18 @@ export default function CameraScreen() {
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
+        {/* Live recording waveform — Layer 1 scrolls centered; Layers 2..5 populate a master-length silent metronome row above the stack */}
+        {isRecording && (
+          <RecordingWaveformTrack
+            active={isRecording}
+            layerNumber={rerecordSlotIndex !== null ? rerecordSlotIndex + 1 : loops.length + 1}
+            masterDuration={masterDuration}
+            beatsPerLoop={beatsPerLoop}
+            getPlaybackPosition={getPlaybackPosition}
+            rerecording={rerecordSlotIndex !== null}
+          />
+        )}
+
         {/* Stacked tracks — root loop anchored at the bottom */}
         {loops.length > 0 && !isTrimming && !isBrowsing && (
           <StackedTimeline
@@ -741,6 +771,7 @@ export default function CameraScreen() {
               const loop = loops.find(l => l.id === id);
               if (loop) updateLoopTrack(id, { muted: !loop.muted });
             }}
+            onRerecordLoop={isFinalized || isRecording || isArmed ? undefined : handleRerecordLoop}
             onRemoveLoop={isFinalized ? undefined : removeLoop}
             onBracketChange={(id, bracketStartMs) => {
               const md = masterDuration ?? 0;
@@ -751,14 +782,6 @@ export default function CameraScreen() {
               });
             }}
             maxVisibleRows={screenH < 620 ? 1 : envelopeLoop ? 2 : 3}
-          />
-        )}
-
-        {/* Live recording waveform — fills left→right, then locks cutting edge at center */}
-        {isRecording && (
-          <RecordingWaveformTrack
-            active={isRecording}
-            layerNumber={loops.length + 1}
           />
         )}
 
@@ -806,6 +829,7 @@ export default function CameraScreen() {
             onMoveUp={() => moveLoop(envelopeLoop.id, -1)}
             onMoveDown={() => moveLoop(envelopeLoop.id, 1)}
             onDuplicate={() => duplicateLoop(envelopeLoop.id)}
+            onRerecord={isFinalized ? undefined : () => handleRerecordLoop(envelopeLoop.id)}
             onDelete={isFinalized ? undefined : () => removeLoop(envelopeLoop.id)}
           />
         )}

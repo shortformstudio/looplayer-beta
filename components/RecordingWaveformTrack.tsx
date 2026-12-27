@@ -1,28 +1,40 @@
 /**
- * RecordingWaveformTrack — live scrolling waveform strip during recording.
+ * RecordingWaveformTrack — live waveform strip during recording.
  *
- * Fills left-to-right from the start of the take. Once the cutting edge of
- * time reaches the horizontal center of the track, the waveform scrolls left
- * continuously so the leading edge stays locked at center while history
- * streams behind it and open track waits ahead.
+ * Two modes:
+ *   1. Layer 1 (no masterDuration yet): open-ended free-length recording.
+ *      Fills left-to-right from 0; once the cutting edge reaches horizontal
+ *      center, history scrolls smoothly left so the leading edge stays centered.
+ *   2. Layers 2..5 (masterDuration > 0) & Rerecords: fixed-width silent visual
+ *      metronome row representing ONE exact `masterDuration` loop length, with
+ *      beat-grid divisions and live playhead synchronized to the master clock.
+ *      Bars populate left-to-right in exact time alignment with the layers
+ *      playing underneath, wrapping cleanly on Beat 1 each pass.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import Svg, { Line, Rect } from "react-native-svg";
 import { BLUE, METAL, ROT } from "@/constants/colors";
 import { font, tracking } from "@/constants/typography";
 import { prewarmAudioInput } from "@/utils/audio-recording";
+import { ensureGraph } from "@/utils/webAudioGraph";
 
 const TRACK_H = 58;
 const BAR_W = 2.5;
 const BAR_GAP = 1.5;
 const PITCH = BAR_W + BAR_GAP;
-const SAMPLE_MS = 40; // 25 bars/sec
+const MASTER_SLOTS = 80;
+const SAMPLE_MS = 40; // 25 Hz
 const MAX_HISTORY_BARS = 600;
 
 interface RecordingWaveformTrackProps {
   active: boolean;
   layerNumber: number;
+  /** When set (> 0), renders a fixed-width master-loop silent metronome row. */
+  masterDuration?: number | null;
+  beatsPerLoop?: number;
+  getPlaybackPosition?: () => number | null;
+  rerecording?: boolean;
 }
 
 function formatElapsed(ms: number): string {
@@ -35,54 +47,78 @@ function formatElapsed(ms: number): string {
 export default function RecordingWaveformTrack({
   active,
   layerNumber,
+  masterDuration = null,
+  beatsPerLoop = 4,
+  getPlaybackPosition,
+  rerecording = false,
 }: RecordingWaveformTrackProps) {
   const [trackWidth, setTrackWidth] = useState(0);
-  const [bars, setBars] = useState<number[]>([]);
+  const [freeBars, setFreeBars] = useState<number[]>([]);
+  // Master-loop mode: current pass bars + dim prior-pass ghost bars
+  const [slotBars, setSlotBars] = useState<Array<number | null>>(() =>
+    Array(MASTER_SLOTS).fill(null)
+  );
+  const [ghostBars, setGhostBars] = useState<Array<number | null>>(() =>
+    Array(MASTER_SLOTS).fill(null)
+  );
+  const [playheadPosMs, setPlayheadPosMs] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
+
   const startTimeRef = useRef(0);
+  const lastSlotRef = useRef(-1);
+  const masterDurRef = useRef(masterDuration);
+  masterDurRef.current = masterDuration;
+  const getPosRef = useRef(getPlaybackPosition);
+  getPosRef.current = getPlaybackPosition;
+
+  const isMasterMode = Boolean(masterDuration && masterDuration > 0);
 
   useEffect(() => {
     if (!active) {
-      setBars([]);
+      setFreeBars([]);
+      setSlotBars(Array(MASTER_SLOTS).fill(null));
+      setGhostBars(Array(MASTER_SLOTS).fill(null));
+      setPlayheadPosMs(0);
       setElapsedMs(0);
+      lastSlotRef.current = -1;
       return;
     }
 
     let cancelled = false;
     startTimeRef.current = Date.now();
-    setBars([]);
+    lastSlotRef.current = -1;
+    setFreeBars([]);
+    setSlotBars(Array(MASTER_SLOTS).fill(null));
+    setGhostBars(Array(MASTER_SLOTS).fill(null));
     setElapsedMs(0);
 
-    let meterCtx: AudioContext | null = null;
     let cloneStream: MediaStream | null = null;
+    let srcNode: MediaStreamAudioSourceNode | null = null;
     let analyser: AnalyserNode | null = null;
     let timeBuf: Float32Array<ArrayBuffer> | null = null;
 
     if (Platform.OS === "web") {
       (async () => {
         try {
-          const Ctor =
-            (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
-          if (!Ctor) return;
+          const ctx = ensureGraph();
+          if (!ctx) return;
           const warm = await prewarmAudioInput();
           if (cancelled || !warm) return;
           const tracks = warm.getAudioTracks();
           if (tracks.length === 0) return;
 
           cloneStream = new MediaStream([tracks[0].clone()]);
-          const ctx: AudioContext = new Ctor({ latencyHint: "interactive" });
-          meterCtx = ctx;
-          if (ctx.state === "suspended") {
-            await ctx.resume().catch(() => {});
-          }
+          // Read-only analyser attached to the shared AudioContext (NEVER
+          // connected to ctx.destination -> zero slapback, zero extra contexts).
           const src = ctx.createMediaStreamSource(cloneStream);
           const node = ctx.createAnalyser();
           node.fftSize = 512;
           src.connect(node);
+          srcNode = src;
           analyser = node;
           timeBuf = new Float32Array(node.fftSize);
         } catch {
-          /* fall back to gentle synthetic pulse if mic analyser unavailable */
+          /* fall back to gentle pulse if mic analyser unavailable */
         }
       })();
     }
@@ -93,7 +129,7 @@ export default function RecordingWaveformTrack({
       const dt = now - startTimeRef.current;
       setElapsedMs(dt);
 
-      let amp = 0.14 + 0.08 * Math.abs(Math.sin(dt / 210));
+      let amp = 0.16 + 0.08 * Math.abs(Math.sin(dt / 210));
       if (analyser && timeBuf) {
         analyser.getFloatTimeDomainData(timeBuf);
         let sumSq = 0;
@@ -110,49 +146,113 @@ export default function RecordingWaveformTrack({
         amp = Math.max(0.08, Math.min(1, norm));
       }
 
-      setBars((prev) => {
-        if (prev.length >= MAX_HISTORY_BARS) {
-          return [...prev.slice(prev.length - MAX_HISTORY_BARS + 1), amp];
+      const md = masterDurRef.current;
+      if (md && md > 0) {
+        const rawPos = getPosRef.current?.();
+        const pos =
+          rawPos !== null && rawPos !== undefined && Number.isFinite(rawPos)
+            ? ((rawPos % md) + md) % md
+            : dt % md;
+        setPlayheadPosMs(pos);
+        const slot = Math.max(0, Math.min(MASTER_SLOTS - 1, Math.floor((pos / md) * MASTER_SLOTS)));
+        const prevSlot = lastSlotRef.current;
+        lastSlotRef.current = slot;
+
+        if (prevSlot >= 0 && slot < prevSlot && prevSlot - slot > MASTER_SLOTS / 3) {
+          // Wrapped cleanly across Beat 1 into a new pass — preserve prior pass as dim ghost
+          setSlotBars((prev) => {
+            setGhostBars(prev);
+            const fresh: Array<number | null> = Array(MASTER_SLOTS).fill(null);
+            for (let s = 0; s <= slot; s++) fresh[s] = amp;
+            return fresh;
+          });
+        } else {
+          setSlotBars((prev) => {
+            const next = prev.slice();
+            if (prevSlot >= 0 && slot > prevSlot && slot - prevSlot <= 6) {
+              for (let s = prevSlot + 1; s <= slot; s++) next[s] = amp;
+            } else {
+              next[slot] = Math.max(next[slot] ?? 0, amp);
+            }
+            return next;
+          });
         }
-        return [...prev, amp];
-      });
+      } else {
+        setFreeBars((prev) => {
+          if (prev.length >= MAX_HISTORY_BARS) {
+            return [...prev.slice(prev.length - MAX_HISTORY_BARS + 1), amp];
+          }
+          return [...prev, amp];
+        });
+      }
     }, SAMPLE_MS);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
+      try {
+        srcNode?.disconnect();
+      } catch {}
       cloneStream?.getTracks().forEach((t) => {
         try {
           t.stop();
         } catch {}
       });
-      meterCtx?.close().catch(() => {});
     };
   }, [active]);
 
+  const safeBeats = Math.max(2, Math.min(32, Math.round(beatsPerLoop) || 4));
+  const currentBeat = useMemo(() => {
+    if (!isMasterMode || !masterDuration) return 1;
+    return Math.min(safeBeats, Math.floor((playheadPosMs / masterDuration) * safeBeats) + 1);
+  }, [isMasterMode, masterDuration, playheadPosMs, safeBeats]);
+
   if (!active) return null;
 
-  // Keep cutting edge growing from left until center of track, then lock at
-  // center while scrolling recorded history continuously to the left.
+  // Free-length (Layer 1) geometry
   const anchorX = Math.max(24, trackWidth * 0.5);
   const maxVisibleLeftBars = Math.max(1, Math.floor(anchorX / PITCH));
-  const overflowing = bars.length > maxVisibleLeftBars;
-  const visibleBars = overflowing ? bars.slice(bars.length - maxVisibleLeftBars) : bars;
-  const headX = overflowing
+  const overflowing = freeBars.length > maxVisibleLeftBars;
+  const visibleFreeBars = overflowing ? freeBars.slice(freeBars.length - maxVisibleLeftBars) : freeBars;
+  const freeHeadX = overflowing
     ? Math.min(trackWidth - 2, anchorX)
-    : Math.min(trackWidth - 2, visibleBars.length * PITCH);
+    : Math.min(trackWidth - 2, visibleFreeBars.length * PITCH);
+
+  // Master-loop (Layers 2..5) geometry — exact same time width as StackedTimeline
+  const masterHeadX =
+    isMasterMode && masterDuration && trackWidth > 0
+      ? Math.max(1, Math.min(trackWidth - 2, (playheadPosMs / masterDuration) * trackWidth))
+      : 0;
+  const slotPitch = trackWidth > 0 ? trackWidth / MASTER_SLOTS : 4;
+  const slotBarW = Math.max(1.5, slotPitch - 1.5);
+  const beatW = trackWidth > 0 ? trackWidth / safeBeats : 0;
 
   return (
-    <View testID="recording-waveform-track" style={styles.wrap}>
+    <View
+      testID="recording-waveform-track"
+      {...(Platform.OS === "web"
+        ? {
+            dataSet: {
+              mode: isMasterMode ? "master-loop" : "free-scroll",
+              layer: String(layerNumber),
+              rerecording: rerecording ? "true" : "false",
+              masterDuration: masterDuration ? String(Math.round(masterDuration)) : "0",
+            },
+          }
+        : {})}
+      style={styles.wrap}
+    >
       <View style={styles.headerRow}>
         <View style={styles.recPill}>
           <View style={[styles.recDot, { backgroundColor: ROT[5] }]} />
           <Text style={[styles.recLabel, { fontFamily: font.medium, letterSpacing: tracking.wide }]}>
-            {`recording · L${layerNumber}`}
+            {`${rerecording ? "rerecording" : "recording"} · L${layerNumber}`}
           </Text>
         </View>
         <Text style={[styles.timeText, { fontFamily: font.mono }]}>
-          {formatElapsed(elapsedMs)}
+          {isMasterMode && masterDuration
+            ? `beat ${currentBeat}/${safeBeats} · ${(playheadPosMs / 1000).toFixed(1)}s / ${(masterDuration / 1000).toFixed(1)}s`
+            : formatElapsed(elapsedMs)}
         </Text>
       </View>
 
@@ -160,7 +260,93 @@ export default function RecordingWaveformTrack({
         style={styles.track}
         onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
       >
-        {trackWidth > 0 && (
+        {trackWidth > 0 && isMasterMode && masterDuration ? (
+          <Svg width={trackWidth} height={TRACK_H}>
+            {/* Subtle silent-metronome beat highlight behind active beat */}
+            {beatW > 0 && (
+              <Rect
+                x={(currentBeat - 1) * beatW}
+                y={0}
+                width={beatW}
+                height={TRACK_H}
+                fill={BLUE}
+                opacity={0.07}
+              />
+            )}
+            {/* Center baseline */}
+            <Line
+              x1={0}
+              y1={TRACK_H / 2}
+              x2={trackWidth}
+              y2={TRACK_H / 2}
+              stroke="rgba(111,180,206,0.16)"
+              strokeWidth={1}
+            />
+            {/* Beat-grid vertical dividers (silent visual metronome) */}
+            {Array.from({ length: safeBeats - 1 }, (_, i) => {
+              const bx = ((i + 1) / safeBeats) * trackWidth;
+              return (
+                <Line
+                  key={`b-${i}`}
+                  x1={bx}
+                  y1={4}
+                  x2={bx}
+                  y2={TRACK_H - 4}
+                  stroke="rgba(111,180,206,0.28)"
+                  strokeWidth={1}
+                  strokeDasharray="3 3"
+                />
+              );
+            })}
+            {/* Dim ghost bars from prior pass */}
+            {ghostBars.map((v, i) => {
+              if (v === null || slotBars[i] !== null) return null;
+              const h = Math.max(3, v * (TRACK_H - 12));
+              const x = i * slotPitch;
+              const y = (TRACK_H - h) / 2;
+              return (
+                <Rect
+                  key={`g-${i}`}
+                  x={x}
+                  y={y}
+                  width={slotBarW}
+                  height={h}
+                  rx={slotBarW / 2}
+                  fill={BLUE}
+                  opacity={0.28}
+                />
+              );
+            })}
+            {/* Current pass waveform bars locked to master loop time */}
+            {slotBars.map((v, i) => {
+              if (v === null) return null;
+              const h = Math.max(3, v * (TRACK_H - 12));
+              const x = i * slotPitch;
+              const y = (TRACK_H - h) / 2;
+              return (
+                <Rect
+                  key={`s-${i}`}
+                  x={x}
+                  y={y}
+                  width={slotBarW}
+                  height={h}
+                  rx={slotBarW / 2}
+                  fill={BLUE}
+                  opacity={0.95}
+                />
+              );
+            })}
+            {/* Live master-synced playhead */}
+            <Line
+              x1={masterHeadX}
+              y1={2}
+              x2={masterHeadX}
+              y2={TRACK_H - 2}
+              stroke={ROT[5]}
+              strokeWidth={2}
+            />
+          </Svg>
+        ) : trackWidth > 0 ? (
           <Svg width={trackWidth} height={TRACK_H}>
             {/* Center baseline */}
             <Line
@@ -172,10 +358,10 @@ export default function RecordingWaveformTrack({
               strokeWidth={1}
             />
             {/* Live recorded waveform bars */}
-            {visibleBars.map((v, i) => {
+            {visibleFreeBars.map((v, i) => {
               const h = Math.max(3, v * (TRACK_H - 12));
               const x = overflowing
-                ? headX - (visibleBars.length - i) * PITCH
+                ? freeHeadX - (visibleFreeBars.length - i) * PITCH
                 : i * PITCH;
               if (x + BAR_W < 0) return null;
               const y = (TRACK_H - h) / 2;
@@ -194,15 +380,15 @@ export default function RecordingWaveformTrack({
             })}
             {/* Cutting-edge live playhead */}
             <Line
-              x1={headX}
+              x1={freeHeadX}
               y1={3}
-              x2={headX}
+              x2={freeHeadX}
               y2={TRACK_H - 3}
               stroke={ROT[5]}
               strokeWidth={2}
             />
           </Svg>
-        )}
+        ) : null}
       </View>
     </View>
   );

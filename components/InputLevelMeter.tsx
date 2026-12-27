@@ -3,6 +3,7 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { BLUE, METAL, ROT, SLATE } from "@/constants/colors";
 import { font } from "@/constants/typography";
 import { prewarmAudioInput } from "@/utils/audio-recording";
+import { ensureGraph } from "@/utils/webAudioGraph";
 
 const SEGMENTS = 12;
 
@@ -29,15 +30,14 @@ export default function InputLevelMeter({ active }: InputLevelMeterProps) {
     }
 
     let cancelled = false;
-    let meterCtx: AudioContext | null = null;
     let cloneStream: MediaStream | null = null;
+    let srcNode: MediaStreamAudioSourceNode | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
     let clipUntil = 0;
 
     (async () => {
-      const Ctor =
-        (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
-      if (!Ctor) return;
+      const ctx = ensureGraph();
+      if (!ctx) return;
       const warm = await prewarmAudioInput();
       if (cancelled || !warm) return;
       const tracks = warm.getAudioTracks();
@@ -45,12 +45,8 @@ export default function InputLevelMeter({ active }: InputLevelMeterProps) {
 
       try {
         cloneStream = new MediaStream([tracks[0].clone()]);
-        const ctx: AudioContext = new Ctor({ latencyHint: "interactive" });
-        meterCtx = ctx;
-        if (ctx.state === "suspended") {
-          await ctx.resume().catch(() => {});
-        }
         const src = ctx.createMediaStreamSource(cloneStream);
+        srcNode = src;
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 512;
         src.connect(analyser);
@@ -88,12 +84,14 @@ export default function InputLevelMeter({ active }: InputLevelMeterProps) {
     return () => {
       cancelled = true;
       if (timer) clearInterval(timer);
+      try {
+        srcNode?.disconnect();
+      } catch {}
       cloneStream?.getTracks().forEach((t) => {
         try {
           t.stop();
         } catch {}
       });
-      meterCtx?.close().catch(() => {});
     };
   }, [active]);
 

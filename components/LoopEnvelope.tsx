@@ -37,6 +37,8 @@ interface LoopEnvelopeProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onDuplicate?: () => void;
+  /** Redo this layer in-place without skipping a beat on other layers. */
+  onRerecord?: () => void;
   /** Delete the currently focused layer (rendered at bottom-right of waveform). */
   onDelete?: () => void;
 }
@@ -117,6 +119,7 @@ export default function LoopEnvelope({
   onMoveUp,
   onMoveDown,
   onDuplicate,
+  onRerecord,
   onDelete,
 }: LoopEnvelopeProps) {
   const colors = useColors();
@@ -486,6 +489,23 @@ export default function LoopEnvelope({
           </View>
           <Text style={[styles.timeVal, { fontFamily: font.mono, color: colors.primary }]}>{formatMs(windowLen)}</Text>
         </View>
+        {onRerecord && (
+          <>
+            <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
+            <TouchableOpacity
+              testID="envelope-rerecord"
+              onPress={onRerecord}
+              accessibilityRole="button"
+              accessibilityLabel={`Rerecord layer ${loop.layerIndex + 1}`}
+              style={styles.trashCell}
+            >
+              <Ionicons name="refresh-outline" size={15} color={colors.primary} />
+              <Text style={[styles.timeCap, { fontFamily: font.thin, color: colors.primary, letterSpacing: tracking.wide }]}>
+                rerecord
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
         {onDelete && (
           <>
             <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />

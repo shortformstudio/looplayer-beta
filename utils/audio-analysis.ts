@@ -21,6 +21,7 @@
  */
 
 import { encodeAudioBufferWav } from "@/utils/wav";
+import { ensureGraph } from "@/utils/webAudioGraph";
 import { primeMixBuffer } from "@/utils/webMixEngine";
 import { detectFirstTransientOnsetMs } from "@/lib/transientSnap";
 
@@ -70,7 +71,12 @@ export async function analyzeAudio(uri: string): Promise<AudioAnalysis> {
 
   try {
     const buffer = await fetch(uri).then((r) => r.arrayBuffer());
-    const ctx = new AudioContextCtor();
+    // Reuse the shared mix AudioContext whenever available so multi-layer
+    // sessions (L1..L5 + rerecords) never exhaust the browser's 6-context cap
+    // and decoded buffers match the mix graph's exact sample rate.
+    const sharedCtx = ensureGraph();
+    const ownedCtx = sharedCtx ? null : new AudioContextCtor();
+    const ctx = sharedCtx ?? ownedCtx!;
     try {
       // Safari ≤ 14 exposes only the callback form of decodeAudioData
       const audio = await new Promise<AudioBuffer>((resolve, reject) => {
@@ -95,7 +101,7 @@ export async function analyzeAudio(uri: string): Promise<AudioAnalysis> {
         beatTimesMs: [],
       };
     } finally {
-      ctx.close().catch(() => {});
+      if (ownedCtx) ownedCtx.close().catch(() => {});
     }
   } catch {
     return { waveformData: syntheticWaveform(uri), bpm: null, beatTimesMs: [] };
@@ -192,12 +198,17 @@ export async function alignOverdubBufferToMaster(
   const srcFrames = source.length;
   if (srcFrames <= 0) return null;
 
-  const ctx = new Ctor({ sampleRate: sr });
+  const sharedCtx = ensureGraph();
   let aligned: AudioBuffer;
-  try {
-    aligned = ctx.createBuffer(numCh, outFrames, sr);
-  } finally {
-    ctx.close().catch(() => {});
+  if (sharedCtx && sharedCtx.sampleRate === sr) {
+    aligned = sharedCtx.createBuffer(numCh, outFrames, sr);
+  } else {
+    const ctx = new Ctor({ sampleRate: sr });
+    try {
+      aligned = ctx.createBuffer(numCh, outFrames, sr);
+    } finally {
+      ctx.close().catch(() => {});
+    }
   }
 
   const offsetFrames = Math.round((overdubOffsetMs / 1000) * sr);
@@ -233,7 +244,9 @@ export async function alignOverdubBufferToMaster(
   const waveformData = downsample(envRes.envelope, WAVE_POINTS);
   return {
     uri,
-    durationMs: (outFrames / sr) * 1000,
+    // Exact masterDurationMs so loopMachine's `fullDur >= md` check never trips
+    // on sub-millisecond sample-rounding drift (e.g. 3999.979ms < 4000ms).
+    durationMs: masterDurationMs,
     waveformData,
   };
 }

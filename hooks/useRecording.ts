@@ -127,13 +127,14 @@ export function useRecording({
                 : null) ??
               (measuredDur && measuredDur > 0 ? measuredDur : elapsed);
             const offset = getRecordingBoundaryOffset?.() ?? null;
+            const bufDurMs = analysis?.audioBuffer ? analysis.audioBuffer.duration * 1000 : 0;
             if (
               workflowMode !== "freeplay" &&
               masterDuration &&
               masterDuration > 0 &&
               offset !== null &&
               analysis?.audioBuffer &&
-              rawDuration < offset + masterDuration
+              (rawDuration < offset + masterDuration + 20 || bufDurMs < offset + masterDuration + 20)
             ) {
               const aligned = await alignOverdubBufferToMaster(
                 analysis.audioBuffer,
@@ -243,13 +244,14 @@ export function useRecording({
               : null) ??
             (measuredDur && measuredDur > 0 ? measuredDur : elapsed);
           const offset = getRecordingBoundaryOffset?.() ?? null;
+          const bufDurMs = analysis?.audioBuffer ? analysis.audioBuffer.duration * 1000 : 0;
           if (
             workflowMode !== "freeplay" &&
             masterDuration &&
             masterDuration > 0 &&
             offset !== null &&
             analysis?.audioBuffer &&
-            rawDuration < offset + masterDuration
+            (rawDuration < offset + masterDuration + 20 || bufDurMs < offset + masterDuration + 20)
           ) {
             const aligned = await alignOverdubBufferToMaster(
               analysis.audioBuffer,

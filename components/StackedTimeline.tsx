@@ -50,6 +50,7 @@ interface StackedTimelineProps {
   /** Open non-destructive bracket editor for a layer */
   onEditLoop: (id: string) => void;
   onToggleMute: (id: string) => void;
+  onRerecordLoop?: (id: string) => void;
   onRemoveLoop?: (id: string) => void;
   onBracketChange?: (id: string, bracketStartMs: number) => void;
   /** Compact viewport (2 visible rows) while inline LoopEnvelope is expanded so bottom card never collides with TopBar */
@@ -304,6 +305,7 @@ export default function StackedTimeline({
   onFocusLoop,
   onEditLoop,
   onToggleMute,
+  onRerecordLoop,
   onRemoveLoop,
   onBracketChange,
   maxVisibleRows = VISIBLE_ROWS,
@@ -437,6 +439,31 @@ export default function StackedTimeline({
           </View>
 
           <View style={styles.footerActions}>
+            {onRerecordLoop && (
+              <TouchableOpacity
+                testID="rerecord-focused-layer"
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  onRerecordLoop(focusedLoop.id);
+                }}
+                style={[
+                  styles.footerBtn,
+                  {
+                    borderColor: `${BLUE}66`,
+                    backgroundColor: `${BLUE_DEEP}3A`,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Rerecord focused layer ${focusedLoop.layerIndex + 1}`}
+                hitSlop={4}
+              >
+                <Ionicons name="refresh-outline" size={14} color={BLUE} />
+                <Text style={[styles.footerBtnTxt, { fontFamily: font.medium, color: BLUE }]}>
+                  rerecord
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
               testID="edit-focused-layer"
               onPress={() => handleRowEdit(focusedLoop.id)}
