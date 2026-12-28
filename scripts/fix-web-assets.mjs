@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Flatten dot-directory (.pnpm) asset paths in Expo web export `dist/`.
+ * Flatten `dist/assets/node_modules/` paths in Expo web export `dist/`.
  *
- * Cloudflare Pages skips dot-directories (e.g. `dist/assets/node_modules/.pnpm`),
- * which causes `@expo/vector-icons` `.ttf` fonts to fall back to `index.html`
- * (`text/html`) and render every icon as a missing-glyph square.
+ * Cloudflare Pages skips both `node_modules/` directories AND dot-directories
+ * (e.g. `.pnpm/`), which causes `@expo/vector-icons` `.ttf` fonts and
+ * `expo-router` PNG assets to fall back to `index.html` (`text/html`) and
+ * render every icon as a missing-glyph square.
  *
- * This script moves every file under `dist/assets/node_modules/.pnpm/` into
- * `dist/assets/vendor/` with URL-safe segments (no leading dots, no `@` or `+`)
- * and rewrites all references across `dist/_expo/static/js/web/*.js`.
+ * This script moves every file under `dist/assets/node_modules/` (both flat npm
+ * and nested `.pnpm` layouts) into `dist/assets/vendor/` with URL-safe path
+ * segments (no `node_modules`, no leading dots, no `@` or `+`) and rewrites
+ * all references across `dist/_expo/static/js/web/*.js`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,12 +18,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
-const pnpmAssetsDir = path.join(distDir, 'assets', 'node_modules', '.pnpm');
+const nmAssetsDir = path.join(distDir, 'assets', 'node_modules');
 const vendorAssetsDir = path.join(distDir, 'assets', 'vendor');
 const webJsDir = path.join(distDir, '_expo', 'static', 'js', 'web');
 
-if (!fs.existsSync(pnpmAssetsDir)) {
-  console.log('fix-web-assets: no dist/assets/node_modules/.pnpm directory; nothing to rewrite.');
+if (!fs.existsSync(nmAssetsDir)) {
+  console.log('fix-web-assets: no dist/assets/node_modules directory; nothing to rewrite.');
   process.exit(0);
 }
 
@@ -41,18 +43,19 @@ function sanitizeRel(rel) {
     .join('/');
 }
 
-const files = walk(pnpmAssetsDir);
+const files = walk(nmAssetsDir);
 const replacements = new Map();
 
 for (const absSrc of files) {
   const relFromDist = path.relative(distDir, absSrc).split(path.sep).join('/');
-  const relFromPnpm = path.relative(pnpmAssetsDir, absSrc);
-  // Strip outer pnpm virtual store hash wrapper if nested `node_modules/<pkg>/...` exists
-  const parts = relFromPnpm.split(path.sep);
-  const innerIdx = parts.indexOf('node_modules');
+  const relFromNm = path.relative(nmAssetsDir, absSrc);
+  // If coming from a pnpm virtual store `.pnpm/<hash>/node_modules/<pkg>/...`,
+  // unwrap to `<pkg>/...`; for flat npm `<pkg>/...`, keep `<pkg>/...`.
+  const parts = relFromNm.split(path.sep);
+  const innerIdx = parts.lastIndexOf('node_modules');
   const trimmedRel = innerIdx !== -1 && innerIdx + 1 < parts.length
     ? parts.slice(innerIdx + 1).join(path.sep)
-    : relFromPnpm;
+    : relFromNm;
 
   const cleanRel = sanitizeRel(trimmedRel);
   const absDst = path.join(vendorAssetsDir, cleanRel);
@@ -90,24 +93,19 @@ if (fs.existsSync(webJsDir)) {
   }
 }
 
-fs.rmSync(pnpmAssetsDir, { recursive: true, force: true });
-// Remove empty dist/assets/node_modules if nothing left
-const nmDir = path.join(distDir, 'assets', 'node_modules');
-if (fs.existsSync(nmDir) && fs.readdirSync(nmDir).length === 0) {
-  fs.rmdirSync(nmDir);
-}
+fs.rmSync(nmAssetsDir, { recursive: true, force: true });
 
-// Assert zero .pnpm asset URLs remain in JS bundles
+// Assert zero /assets/node_modules/ URLs remain in JS bundles
 let remaining = 0;
 if (fs.existsSync(webJsDir)) {
   for (const name of fs.readdirSync(webJsDir)) {
     if (!name.endsWith('.js')) continue;
     const content = fs.readFileSync(path.join(webJsDir, name), 'utf8');
-    if (content.includes('/assets/node_modules/.pnpm/')) remaining++;
+    if (content.includes('/assets/node_modules/')) remaining++;
   }
 }
 if (remaining > 0) {
-  console.error(`fix-web-assets: ERROR ${remaining} JS bundle(s) still reference .pnpm assets`);
+  console.error(`fix-web-assets: ERROR ${remaining} JS bundle(s) still reference /assets/node_modules/`);
   process.exit(1);
 }
 
